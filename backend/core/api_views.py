@@ -825,18 +825,114 @@ class ModuleViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         self._require_admin()
         partial = kwargs.pop("partial", False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        module = serializer.save()
-        _log_audit(
-            request,
-            AuditAction.UPDATE,
-            "Module",
-            module.pk,
-            {"name": module.name},
-        )
-        return Response(serializer.data)
+        obj = self.get_object()
+
+        with transaction.atomic():
+            data = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+
+            level_provided = "level" in data and data.get("level") not in (None, "")
+            order_explicitly_provided = "order" in data
+
+            target_level_id = None
+            if level_provided and not order_explicitly_provided:
+                try:
+                    target_level_id = int(data.get("level"))
+                except (TypeError, ValueError):
+                    target_level_id = None
+
+            effective_course_id = obj.course_id
+            course_valid = True
+            if "course" in data:
+                raw_course = data.get("course")
+                if raw_course in (None, ""):
+                    effective_course_id = None
+                else:
+                    try:
+                        effective_course_id = int(raw_course)
+                    except (TypeError, ValueError):
+                        course_valid = False
+
+            # Acquire locks in deterministic top-down hierarchy order (Course -> CourseLevel -> Module)
+            # to serialize concurrent level reassignments and prevent race conditions.
+            # Clear default Meta.ordering (which joins nullable course FK) and lock only 'self'
+            # to avoid PostgreSQL's "FOR UPDATE cannot be applied to the nullable side of an outer join".
+            target_level = None
+            if target_level_id is not None and target_level_id != obj.level_id and course_valid:
+                if effective_course_id is not None:
+                    Course.objects.select_for_update(of=("self",)).order_by().filter(pk=effective_course_id).first()
+                target_level = CourseLevel.objects.select_for_update(of=("self",)).order_by().filter(pk=target_level_id).first()
+
+            instance = Module.objects.select_for_update(of=("self",)).order_by().get(pk=obj.pk)
+            previous_level_id = instance.level_id
+            previous_order = instance.order
+
+            if (
+                target_level is not None
+                and target_level.pk != instance.level_id
+                and not order_explicitly_provided
+                and course_valid
+            ):
+                # Recompute effective course against locked instance if course was not in request
+                if "course" not in data:
+                    effective_course_id = instance.course_id
+
+                # Preserve existing course-level consistency validation when courses conflict
+                course_compatible = not (
+                    effective_course_id is not None
+                    and target_level.course_id is not None
+                    and target_level.course_id != effective_course_id
+                )
+                if course_compatible:
+                    max_level_order = (
+                        Module.objects.filter(level_id=target_level.pk)
+                        .exclude(pk=instance.pk)
+                        .aggregate(max_order=Max("order"))["max_order"]
+                        or 0
+                    )
+                    next_order = max_level_order + 1
+
+                    # For legacy course-linked modules, also respect unique_module_order_per_course
+                    if effective_course_id is not None:
+                        course_collision = (
+                            Module.objects.filter(
+                                course_id=effective_course_id,
+                                order=next_order,
+                            )
+                            .exclude(pk=instance.pk)
+                            .exists()
+                        )
+                        if course_collision:
+                            max_course_order = (
+                                Module.objects.filter(course_id=effective_course_id)
+                                .exclude(pk=instance.pk)
+                                .aggregate(max_order=Max("order"))["max_order"]
+                                or 0
+                            )
+                            next_order = max(next_order, max_course_order + 1)
+
+                    data["order"] = next_order
+
+            serializer = self.get_serializer(instance, data=data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            module = serializer.save()
+
+            audit_details = {"name": module.name}
+            if module.level_id != previous_level_id:
+                audit_details.update({
+                    "previous_level": previous_level_id,
+                    "level": module.level_id,
+                    "previous_order": previous_order,
+                    "order": module.order,
+                })
+
+            _log_audit(
+                request,
+                AuditAction.UPDATE,
+                "Module",
+                module.pk,
+                audit_details,
+            )
+            return Response(serializer.data)
 
     def partial_update(self, request, *args, **kwargs):
         kwargs["partial"] = True
