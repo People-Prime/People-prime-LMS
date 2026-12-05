@@ -399,6 +399,14 @@ class TrainingAssignment(models.Model):
         related_name="individual_training_assignments",
         help_text="Target individual learner if assigning directly to a single user",
     )
+    trainer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="trainer_training_assignments",
+        help_text="Optional trainer explicitly associated with this training assignment",
+    )
     assigned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -488,6 +496,13 @@ class TrainingAssignment(models.Model):
                 raise ValidationError({"learner": f"Individual assignments can only be assigned to users with the LEARNER role. User '{self.learner.username}' has role '{getattr(self.learner, 'role', None)}'."})
             if not self.learner.is_active:
                 raise ValidationError({"learner": f"Cannot assign training to inactive learner '{self.learner.username}'."})
+
+        # Validate trainer role and status when explicitly specified
+        if self.trainer:
+            if getattr(self.trainer, "role", None) not in ("TRAINER", "ADMIN"):
+                raise ValidationError({"trainer": f"Only users with TRAINER or ADMIN roles can be assigned as a trainer. User '{self.trainer.username}' has role '{getattr(self.trainer, 'role', None)}'."})
+            if not self.trainer.is_active:
+                raise ValidationError({"trainer": f"Cannot assign inactive trainer '{self.trainer.username}'."})
 
     def __str__(self):
         if self.module:

@@ -435,7 +435,7 @@ export default function CourseCurriculumView({
                 onClick={() => onOpenCreateLevelModal && onOpenCreateLevelModal(selectedCourse?.id)}
                 style={{ padding: "6px 14px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
               >
-                <span>+ Create Level</span>
+                <span>Create</span>
               </button>
             </div>
 

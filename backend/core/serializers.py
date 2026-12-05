@@ -300,10 +300,33 @@ class LearnerSubmoduleProgressSerializer(serializers.ModelSerializer):
 # 2. Candidate Types, Learner Groups, Memberships, & Trainer Assignments
 # =============================================================================
 
+def _generate_unique_code(model_cls, name, prefix="ITEM"):
+    """Generate a unique internal code from *name* when omitted by UI forms."""
+    import re
+    import uuid
+
+    base = re.sub(r"[^A-Z0-9]+", "_", (name or "").upper()).strip("_")
+    if not base:
+        base = prefix
+    base = base[:40]
+    candidate = base
+    suffix = 2
+    while model_cls.objects.filter(code__iexact=candidate).exists():
+        tail = f"_{suffix}"
+        candidate = f"{base[: 50 - len(tail)]}{tail}"
+        suffix += 1
+        if suffix > 999:
+            candidate = f"{base[:41]}_{uuid.uuid4().hex[:8].upper()}"
+            break
+    return candidate
+
+
 class CandidateTypeSerializer(serializers.ModelSerializer):
     """
     Serializer for candidate type classifications (e.g. Campus Fresher, Lateral).
     """
+    code = serializers.CharField(max_length=50, required=False, allow_blank=True)
+
     class Meta:
         model = CandidateType
         fields = [
@@ -321,11 +344,29 @@ class CandidateTypeSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        code = (attrs.get("code") or "").strip()
+        if not code:
+            if self.instance is not None:
+                attrs.pop("code", None)
+            else:
+                attrs["code"] = _generate_unique_code(CandidateType, attrs.get("name"), prefix="CT")
+        else:
+            qs = CandidateType.objects.filter(code=code)
+            if self.instance is not None:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({"code": ["candidate type with this code already exists."]})
+            attrs["code"] = code
+        return attrs
+
 
 class LearnerGroupSerializer(serializers.ModelSerializer):
     """
     Serializer for LearnerGroup cohorts.
     """
+    code = serializers.CharField(max_length=50, required=False, allow_blank=True)
     candidate_type_name = serializers.ReadOnlyField(source="candidate_type.name")
     learners_count = serializers.IntegerField(source="learners.count", read_only=True)
     trainers_count = serializers.IntegerField(source="trainers.count", read_only=True)
@@ -353,6 +394,23 @@ class LearnerGroupSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        code = (attrs.get("code") or "").strip()
+        if not code:
+            if self.instance is not None:
+                attrs.pop("code", None)
+            else:
+                attrs["code"] = _generate_unique_code(LearnerGroup, attrs.get("name"), prefix="GRP")
+        else:
+            qs = LearnerGroup.objects.filter(code=code)
+            if self.instance is not None:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({"code": ["learner group with this code already exists."]})
+            attrs["code"] = code
+        return attrs
 
 
 class GroupMembershipSerializer(serializers.ModelSerializer):
@@ -470,6 +528,9 @@ class TrainingAssignmentSerializer(serializers.ModelSerializer):
     learner_group_name = serializers.ReadOnlyField(source="learner_group.name")
     candidate_type_name = serializers.ReadOnlyField(source="candidate_type.name")
     learner_username = serializers.ReadOnlyField(source="learner.username")
+    trainer_username = serializers.ReadOnlyField(source="trainer.username", default=None)
+    trainer_name = serializers.SerializerMethodField()
+    assigned_trainers = serializers.SerializerMethodField()
     assigned_by_username = serializers.ReadOnlyField(source="assigned_by.username")
 
     class Meta:
@@ -488,6 +549,10 @@ class TrainingAssignmentSerializer(serializers.ModelSerializer):
             "candidate_type_name",
             "learner",
             "learner_username",
+            "trainer",
+            "trainer_username",
+            "trainer_name",
+            "assigned_trainers",
             "assigned_by",
             "assigned_by_username",
             "assigned_at",
@@ -502,6 +567,9 @@ class TrainingAssignmentSerializer(serializers.ModelSerializer):
             "learner_group_name",
             "candidate_type_name",
             "learner_username",
+            "trainer_username",
+            "trainer_name",
+            "assigned_trainers",
             "assigned_by",
             "assigned_by_username",
             "assigned_at",
@@ -513,7 +581,89 @@ class TrainingAssignmentSerializer(serializers.ModelSerializer):
             "learner_group": {"required": False, "allow_null": True},
             "candidate_type": {"required": False, "allow_null": True},
             "learner": {"required": False, "allow_null": True},
+            "trainer": {"required": False, "allow_null": True},
         }
+
+    @staticmethod
+    def _format_trainer_display_name(trainer):
+        if not trainer:
+            return None
+        first = (trainer.first_name or "").strip()
+        last = (trainer.last_name or "").strip()
+        if first and last:
+            if first.casefold() == last.casefold():
+                return first
+            return f"{first} {last}"
+        return first or last or trainer.username
+
+    def get_trainer_name(self, obj):
+        return self._format_trainer_display_name(obj.trainer)
+
+    def get_assigned_trainers(self, obj):
+        """
+        Return the display list of assigned trainers for this TrainingAssignment:
+        1. If TrainingAssignment.trainer is explicitly set, return only that trainer.
+        2. Otherwise, if learner_group is set, return all active trainers allocated
+           to that exact group via TrainerGroupAssignment (is_active=True and trainer.is_active=True).
+        3. Deduplicate by trainer ID and display name; return [] when none apply.
+        """
+        if obj.trainer_id and obj.trainer:
+            return [
+                {
+                    "id": obj.trainer_id,
+                    "username": obj.trainer.username,
+                    "name": self._format_trainer_display_name(obj.trainer),
+                }
+            ]
+
+        if not obj.learner_group_id:
+            return []
+
+        allocations = (
+            TrainerGroupAssignment.objects.filter(
+                group_id=obj.learner_group_id,
+                is_active=True,
+                trainer__is_active=True,
+            )
+            .select_related("trainer")
+            .order_by("trainer__first_name", "trainer__last_name", "trainer__username", "trainer_id")
+        )
+
+        results = []
+        seen_ids = set()
+        seen_names = set()
+        for alloc in allocations:
+            t = alloc.trainer
+            if not t or t.id in seen_ids:
+                continue
+            full_name = self._format_trainer_display_name(t)
+            norm_name = full_name.casefold()
+            if norm_name in seen_names:
+                continue
+            seen_ids.add(t.id)
+            seen_names.add(norm_name)
+            results.append(
+                {
+                    "id": t.id,
+                    "username": t.username,
+                    "name": full_name,
+                }
+            )
+        return results
+
+    def validate_trainer(self, value):
+        if value is None:
+            return value
+        user_role = getattr(value, "role", None)
+        if user_role not in (User.Role.TRAINER, User.Role.ADMIN):
+            raise serializers.ValidationError(
+                f"Only users with TRAINER or ADMIN roles can be assigned as a trainer. User '{value.username}' has role '{user_role}'."
+            )
+        if not value.is_active:
+            raise serializers.ValidationError(
+                f"Cannot assign inactive trainer '{value.username}'."
+            )
+        return value
 
     def validate(self, attrs):
         """

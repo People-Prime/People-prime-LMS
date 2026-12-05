@@ -8,11 +8,14 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from core.models import (
+    CandidateType,
     Course,
     CourseLevel,
+    LearnerGroup,
     Module,
     Submodule,
     PublicationStatus,
+    TrainerGroupAssignment,
     TrainingCluster,
     TrainingFile,
     TrainingFileMapping,
@@ -189,10 +192,20 @@ class DocxPreviewRoleSecurityTests(TestCase):
         self.assertEqual(resp_admin_tab.status_code, status.HTTP_200_OK)
         self.assertEqual(resp_admin_tab.headers.get("Content-Type"), "application/pdf")
 
-    def test_trainer_can_preview_published_courses_even_unassigned(self):
+    def test_trainer_can_preview_assigned_published_courses_and_not_unassigned(self):
         self.client.force_authenticate(user=self.trainer)
-
         url_pub = f"/api/submodules/{self.pub_submodule.id}/download-material/{self.training_file.id}/"
+
+        # Unassigned trainer is denied access (404)
+        resp_unassigned = self.client.get(url_pub)
+        self.assertEqual(resp_unassigned.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Assign trainer via a group with active training assignment for pub_course
+        ct = CandidateType.objects.create(name="Docx CT", code="DOCXCT")
+        grp = LearnerGroup.objects.create(name="Docx Group", code="DOCXGRP", candidate_type=ct)
+        TrainerGroupAssignment.objects.create(group=grp, trainer=self.trainer, is_active=True)
+        TrainingAssignment.objects.create(course=self.pub_course, learner_group=grp, assigned_by=self.admin, is_active=True)
+
         resp = self.client.get(url_pub)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.headers.get("Content-Type"), "application/pdf")

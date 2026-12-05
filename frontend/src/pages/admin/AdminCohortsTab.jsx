@@ -1,5 +1,57 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { apiClient } from "../../services/api";
+
+function formatAssignmentError(err, fallbackMsg) {
+  const normalize = (raw) => {
+    if (!raw) return "";
+    let text = String(raw).trim();
+    // Strip technical serializer / field prefixes (e.g. "non_field_errors: ", "trainer: ")
+    text = text.replace(/^[a-zA-Z0-9_]+:\s*/i, "").trim();
+    if (text.toLowerCase().replace(/\.$/, "") === "this trainer is already assigned to the selected group") {
+      return "This trainer is already assigned to the selected group";
+    }
+    return text;
+  };
+
+  if (err?.data && typeof err.data === "object") {
+    if (typeof err.data.error === "string" && err.data.error.trim()) {
+      return normalize(err.data.error);
+    }
+    if (typeof err.data.detail === "string" && err.data.detail.trim()) {
+      return normalize(err.data.detail);
+    }
+    if (typeof err.data.message === "string" && err.data.message.trim()) {
+      return normalize(err.data.message);
+    }
+    const parts = [];
+    for (const val of Object.values(err.data)) {
+      if (Array.isArray(val)) {
+        val.forEach((v) => {
+          const cleaned = normalize(v);
+          if (cleaned) parts.push(cleaned);
+        });
+      } else if (typeof val === "string" && val.trim()) {
+        const cleaned = normalize(val);
+        if (cleaned) parts.push(cleaned);
+      }
+    }
+    if (parts.length > 0) {
+      return parts.join(" ");
+    }
+  }
+
+  if (err?.message) {
+    const parts = String(err.message)
+      .split(" | ")
+      .map((p) => normalize(p))
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return parts.join(" ");
+    }
+  }
+
+  return fallbackMsg;
+}
 
 export default function AdminCohortsTab() {
   const [subTab, setSubTab] = useState("groups"); // 'groups' | 'candidateTypes' | 'memberships' | 'trainers' | 'training'
@@ -37,7 +89,6 @@ export default function AdminCohortsTab() {
   // Create Group Modal
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
-  const [groupCode, setGroupCode] = useState("");
   const [groupCandType, setGroupCandType] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
 
@@ -47,7 +98,6 @@ export default function AdminCohortsTab() {
   // Create Candidate Type Modal
   const [showCreateCandType, setShowCreateCandType] = useState(false);
   const [candTypeName, setCandTypeName] = useState("");
-  const [candTypeCode, setCandTypeCode] = useState("");
   const [candTypeDesc, setCandTypeDesc] = useState("");
 
   // Selected Candidate Type Details Modal State
@@ -61,21 +111,23 @@ export default function AdminCohortsTab() {
   const [showAddTrainer, setShowAddTrainer] = useState(false);
   const [trainerGroupId, setTrainerGroupId] = useState("");
   const [trainerUserId, setTrainerUserId] = useState("");
+  const [trainerAssignError, setTrainerAssignError] = useState(null);
 
   // Create Training Assignment Modal state
   const [showCreateTrainingModal, setShowCreateTrainingModal] = useState(false);
   const [curriculumList, setCurriculumList] = useState({ courses: [], levels: [], modules: [] });
   const [curriculumLoading, setCurriculumLoading] = useState(false);
-  const [targetType, setTargetType] = useState("LEVEL"); // 'COURSE' | 'LEVEL' | 'MODULE'
+  const [targetType, setTargetType] = useState("LEVEL"); // 'LEVEL' | 'MODULE'
   const [recipientType, setRecipientType] = useState("GROUP"); // 'GROUP' | 'CANDIDATE_TYPE' | 'LEARNER'
-  const [selectedCourseId, setSelectedCourseId] = useState("");
   const [selectedLevelId, setSelectedLevelId] = useState("");
   const [selectedModuleId, setSelectedModuleId] = useState("");
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [selectedCandTypeId, setSelectedCandTypeId] = useState("");
   const [selectedLearnerId, setSelectedLearnerId] = useState("");
+  const [selectedAssignTrainerId, setSelectedAssignTrainerId] = useState("");
   const [assignmentDueDate, setAssignmentDueDate] = useState("");
   const [trainingAssignError, setTrainingAssignError] = useState(null);
+  const trainingModalBodyRef = useRef(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [statusUpdatingId, setStatusUpdatingId] = useState(null);
@@ -263,8 +315,8 @@ export default function AdminCohortsTab() {
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
-    if (!groupName.trim() || !groupCode.trim() || !groupCandType) {
-      setError("Group Name, Group Code, and Candidate Type are required.");
+    if (!groupName.trim() || !groupCandType) {
+      setError("Group Name and Candidate Type are required.");
       return;
     }
     setSubmitting(true);
@@ -273,7 +325,6 @@ export default function AdminCohortsTab() {
     try {
       const payload = {
         name: groupName.trim(),
-        code: groupCode.trim(),
         candidate_type: parseInt(groupCandType, 10),
         description: groupDesc.trim(),
         is_active: true,
@@ -281,7 +332,6 @@ export default function AdminCohortsTab() {
       await apiClient("/learner-groups/", { method: "POST", body: payload });
       setSuccessMessage(`Learner Group "${groupName}" created successfully!`);
       setGroupName("");
-      setGroupCode("");
       setGroupCandType("");
       setGroupDesc("");
       setShowCreateGroup(false);
@@ -295,8 +345,8 @@ export default function AdminCohortsTab() {
 
   const handleCreateCandidateType = async (e) => {
     e.preventDefault();
-    if (!candTypeName.trim() || !candTypeCode.trim()) {
-      setError("Candidate Type Name and Code are required.");
+    if (!candTypeName.trim()) {
+      setError("Candidate Type Name is required.");
       return;
     }
     setSubmitting(true);
@@ -307,14 +357,12 @@ export default function AdminCohortsTab() {
         method: "POST",
         body: {
           name: candTypeName.trim(),
-          code: candTypeCode.trim(),
           description: candTypeDesc.trim(),
           is_active: true,
         },
       });
       setSuccessMessage(`Candidate Type "${candTypeName}" created successfully!`);
       setCandTypeName("");
-      setCandTypeCode("");
       setCandTypeDesc("");
       setShowCreateCandType(false);
       await loadCohortsData();
@@ -445,12 +493,12 @@ export default function AdminCohortsTab() {
 
   const handleAddTrainerAssignment = async (e) => {
     e.preventDefault();
+    setTrainerAssignError(null);
     if (!trainerGroupId || !trainerUserId) {
-      setError("Please select a group and enter a Trainer User ID.");
+      setTrainerAssignError("Please select a group and a trainer.");
       return;
     }
     setSubmitting(true);
-    setError(null);
     setSuccessMessage("");
     try {
       await apiClient("/trainer-assignments/", {
@@ -463,10 +511,11 @@ export default function AdminCohortsTab() {
       });
       setSuccessMessage("Trainer assigned to group successfully!");
       setTrainerUserId("");
+      setTrainerAssignError(null);
       setShowAddTrainer(false);
       await loadCohortsData();
     } catch (err) {
-      setError(err.message || "Failed to assign trainer to group.");
+      setTrainerAssignError(formatAssignmentError(err, "Failed to assign trainer to group."));
     } finally {
       setSubmitting(false);
     }
@@ -485,9 +534,6 @@ export default function AdminCohortsTab() {
       const levels = [...rawLevels].sort((a, b) => (a.order || 0) - (b.order || 0));
       const modules = modRes.status === "fulfilled" ? (Array.isArray(modRes.value) ? modRes.value : modRes.value?.results || []) : [];
       setCurriculumList({ courses, levels, modules });
-      if (levels.length > 0) {
-        setSelectedLevelId((prev) => prev || String(levels[0].id));
-      }
     } catch {
       // ignore
     } finally {
@@ -496,15 +542,14 @@ export default function AdminCohortsTab() {
   };
 
   const handleOpenCreateTrainingModal = () => {
-    const sortedLevels = [...(curriculumList.levels || [])].sort((a, b) => (a.order || 0) - (b.order || 0));
     setTargetType("LEVEL");
     setRecipientType("GROUP");
-    setSelectedCourseId("");
-    setSelectedLevelId(sortedLevels.length > 0 ? String(sortedLevels[0].id) : "");
+    setSelectedLevelId("");
     setSelectedModuleId("");
     setSelectedGroupId(groups.length > 0 ? String(groups[0].id) : "");
     setSelectedCandTypeId(candidateTypes.length > 0 ? String(candidateTypes[0].id) : "");
     setSelectedLearnerId(learners.length > 0 ? String(learners[0].id) : "");
+    setSelectedAssignTrainerId("");
     setAssignmentDueDate("");
     setTrainingAssignError(null);
     setShowCreateTrainingModal(true);
@@ -516,40 +561,42 @@ export default function AdminCohortsTab() {
     setTrainingAssignError(null);
 
     // Validate target
-    if (targetType === "COURSE" && !selectedCourseId) {
-      setTrainingAssignError("Please select a Course.");
-      return;
-    }
     if (targetType === "LEVEL" && !selectedLevelId) {
-      setTrainingAssignError("Please select a Course Level.");
+      setTrainingAssignError("Please select a Course.");
+      if (trainingModalBodyRef.current) trainingModalBodyRef.current.scrollTop = 0;
       return;
     }
     if (targetType === "MODULE" && !selectedModuleId) {
       setTrainingAssignError("Please select a Module.");
+      if (trainingModalBodyRef.current) trainingModalBodyRef.current.scrollTop = 0;
       return;
     }
 
     // Validate recipient
     if (recipientType === "GROUP" && !selectedGroupId) {
       setTrainingAssignError("Please select a Learner Group.");
+      if (trainingModalBodyRef.current) trainingModalBodyRef.current.scrollTop = 0;
       return;
     }
     if (recipientType === "CANDIDATE_TYPE" && !selectedCandTypeId) {
       setTrainingAssignError("Please select a Candidate Type.");
+      if (trainingModalBodyRef.current) trainingModalBodyRef.current.scrollTop = 0;
       return;
     }
     if (recipientType === "LEARNER" && !selectedLearnerId) {
       setTrainingAssignError("Please select an Individual Learner.");
+      if (trainingModalBodyRef.current) trainingModalBodyRef.current.scrollTop = 0;
       return;
     }
 
     const payload = {
-      course: targetType === "COURSE" ? parseInt(selectedCourseId, 10) : null,
+      course: null,
       level: targetType === "LEVEL" ? parseInt(selectedLevelId, 10) : null,
       module: targetType === "MODULE" ? parseInt(selectedModuleId, 10) : null,
       learner_group: recipientType === "GROUP" ? parseInt(selectedGroupId, 10) : null,
       candidate_type: recipientType === "CANDIDATE_TYPE" ? parseInt(selectedCandTypeId, 10) : null,
       learner: recipientType === "LEARNER" ? parseInt(selectedLearnerId, 10) : null,
+      trainer: selectedAssignTrainerId ? parseInt(selectedAssignTrainerId, 10) : null,
       due_date: assignmentDueDate ? assignmentDueDate : null,
       is_active: true,
     };
@@ -564,19 +611,10 @@ export default function AdminCohortsTab() {
       setShowCreateTrainingModal(false);
       await loadCohortsData();
     } catch (err) {
-      let msg = err.message || "Failed to create training assignment.";
-      if (err.data) {
-        if (err.data.non_field_errors) {
-          msg = Array.isArray(err.data.non_field_errors) ? err.data.non_field_errors.join(" ") : err.data.non_field_errors;
-        } else if (err.data.curriculum_target) {
-          msg = err.data.curriculum_target;
-        } else if (err.data.recipient) {
-          msg = err.data.recipient;
-        } else if (err.data.learner) {
-          msg = Array.isArray(err.data.learner) ? err.data.learner.join(" ") : err.data.learner;
-        }
+      setTrainingAssignError(formatAssignmentError(err, "Failed to create training assignment."));
+      if (trainingModalBodyRef.current) {
+        trainingModalBodyRef.current.scrollTop = 0;
       }
-      setTrainingAssignError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -741,7 +779,10 @@ export default function AdminCohortsTab() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setShowAddTrainer(true)}
+                onClick={() => {
+                  setTrainerAssignError(null);
+                  setShowAddTrainer(true);
+                }}
                 style={{ padding: "6px 14px", fontSize: "13px" }}
               >
                 + Assign Trainer
@@ -847,9 +888,8 @@ export default function AdminCohortsTab() {
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>S.No</th>
                         <th>Group Name</th>
-                        <th>Code</th>
                         <th>Candidate Type</th>
                         <th>Learners</th>
                         <th>Trainers</th>
@@ -858,9 +898,9 @@ export default function AdminCohortsTab() {
                       </tr>
                     </thead>
                     <tbody>
-                      {groups.map((g) => (
+                      {groups.map((g, idx) => (
                         <tr key={g.id}>
-                          <td><code>#{g.id}</code></td>
+                          <td>{idx + 1}</td>
                           <td>
                             <button
                               type="button"
@@ -881,7 +921,6 @@ export default function AdminCohortsTab() {
                               {g.name}
                             </button>
                           </td>
-                          <td><code>{g.code}</code></td>
                           <td>{g.candidate_type_name || "—"}</td>
                           <td><span className="badge badge-info">{g.learners_count ?? 0}</span></td>
                           <td><span className="badge badge-info">{g.trainers_count ?? 0}</span></td>
@@ -925,17 +964,16 @@ export default function AdminCohortsTab() {
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>S.No</th>
                         <th>Candidate Type</th>
-                        <th>Code</th>
                         <th>Description</th>
                         <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {candidateTypes.map((ct) => (
+                      {candidateTypes.map((ct, idx) => (
                         <tr key={ct.id}>
-                          <td><code>#{ct.id}</code></td>
+                          <td>{idx + 1}</td>
                           <td>
                             <button
                               type="button"
@@ -956,7 +994,6 @@ export default function AdminCohortsTab() {
                               {ct.name}
                             </button>
                           </td>
-                          <td><code>{ct.code}</code></td>
                           <td style={{ fontSize: "13px" }}>{ct.description || "—"}</td>
                           <td>
                             <button
@@ -1005,7 +1042,7 @@ export default function AdminCohortsTab() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>ID</th>
+                          <th>S.No</th>
                           <th>Username</th>
                           <th>Full Name</th>
                           <th>Email</th>
@@ -1014,12 +1051,12 @@ export default function AdminCohortsTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {learners.map((lrn) => {
+                        {learners.map((lrn, idx) => {
                           const fullName = [lrn.first_name, lrn.last_name].filter(Boolean).join(" ");
                           const isUpdating = learnerUpdatingId === lrn.id;
                           return (
                             <tr key={lrn.id}>
-                              <td><code>#{lrn.id}</code></td>
+                              <td>{idx + 1}</td>
                               <td><strong>@{lrn.username}</strong></td>
                               <td>{fullName || <span style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>—</span>}</td>
                               <td>{lrn.email || <span style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>—</span>}</td>
@@ -1089,7 +1126,7 @@ export default function AdminCohortsTab() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>ID</th>
+                          <th>S.No</th>
                           <th>Learner</th>
                           <th>Group</th>
                           <th>Joined</th>
@@ -1098,9 +1135,9 @@ export default function AdminCohortsTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {memberships.map((m) => (
+                        {memberships.map((m, idx) => (
                           <tr key={m.id}>
-                            <td><code>#{m.id}</code></td>
+                            <td>{idx + 1}</td>
                             <td><strong>{m.learner_username || `Learner #${m.learner}`}</strong></td>
                             <td>{m.group_name || `Group #${m.group}`}</td>
                             <td style={{ fontSize: "12px" }}>{new Date(m.joined_at).toLocaleDateString()}</td>
@@ -1153,7 +1190,7 @@ export default function AdminCohortsTab() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>ID</th>
+                          <th>S.No</th>
                           <th>Username</th>
                           <th>Full Name</th>
                           <th>Email</th>
@@ -1162,12 +1199,12 @@ export default function AdminCohortsTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {trainers.map((t) => {
+                        {trainers.map((t, idx) => {
                           const fullName = [t.first_name, t.last_name].filter(Boolean).join(" ");
                           const isUpdating = statusUpdatingId === t.id;
                           return (
                             <tr key={t.id}>
-                              <td><code>#{t.id}</code></td>
+                              <td>{idx + 1}</td>
                               <td><strong>@{t.username}</strong></td>
                               <td>{fullName || <span style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>—</span>}</td>
                               <td>{t.email || <span style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>—</span>}</td>
@@ -1243,7 +1280,7 @@ export default function AdminCohortsTab() {
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>S.No</th>
                         <th>Trainer</th>
                         <th>Group</th>
                         <th>Assigned</th>
@@ -1252,9 +1289,9 @@ export default function AdminCohortsTab() {
                       </tr>
                     </thead>
                     <tbody>
-                      {trainerAssignments.map((ta) => (
+                      {trainerAssignments.map((ta, idx) => (
                         <tr key={ta.id}>
-                          <td><code>#{ta.id}</code></td>
+                          <td>{idx + 1}</td>
                           <td><strong>{ta.trainer_username || `Trainer #${ta.trainer}`}</strong></td>
                           <td>{ta.group_name || `Group #${ta.group}`}</td>
                           <td style={{ fontSize: "12px" }}>{new Date(ta.assigned_at).toLocaleDateString()}</td>
@@ -1299,8 +1336,9 @@ export default function AdminCohortsTab() {
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>S.No</th>
                         <th>Recipient</th>
+                        <th>Assigned Trainer</th>
                         <th>Assigned Curriculum</th>
                         <th>Due Date</th>
                         <th>Assigned By</th>
@@ -1308,9 +1346,9 @@ export default function AdminCohortsTab() {
                       </tr>
                     </thead>
                     <tbody>
-                      {trainingAssignments.map((tra) => (
+                      {trainingAssignments.map((tra, idx) => (
                         <tr key={tra.id}>
-                          <td><code>#{tra.id}</code></td>
+                          <td>{idx + 1}</td>
                           <td>
                             {tra.learner_username ? (
                               <span>
@@ -1319,7 +1357,6 @@ export default function AdminCohortsTab() {
                               </span>
                             ) : tra.learner_group_name ? (
                               <span>
-                                <span className="badge badge-secondary" style={{ marginRight: "6px" }}>Group</span>
                                 <strong>{tra.learner_group_name}</strong>
                               </span>
                             ) : tra.candidate_type_name ? (
@@ -1332,18 +1369,41 @@ export default function AdminCohortsTab() {
                             )}
                           </td>
                           <td>
+                            {(() => {
+                              const assignedList =
+                                Array.isArray(tra.assigned_trainers) && tra.assigned_trainers.length > 0
+                                  ? tra.assigned_trainers
+                                  : tra.trainer_name || tra.trainer_username
+                                  ? [{ id: tra.trainer || "explicit", name: tra.trainer_name || tra.trainer_username, username: tra.trainer_username }]
+                                  : [];
+
+                              if (assignedList.length === 0) {
+                                return <span style={{ color: "var(--text-secondary)" }}>—</span>;
+                              }
+
+                              return (
+                                <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                                  {assignedList.map((t) => (
+                                    <strong key={t.id} style={{ color: "var(--text-main)" }}>
+                                      {t.name || t.username}
+                                    </strong>
+                                  ))}
+                                </div>
+                              );
+                            })()}
+                          </td>
+                          <td>
                             {tra.module_name ? (
                               <span>
                                 <span className="badge badge-success" style={{ marginRight: "6px" }}>Module</span>
                                 <strong>{tra.module_name}</strong>
-                                {tra.level_name && <small style={{ color: "var(--text-secondary)", display: "block" }}>Level: {tra.level_name}</small>}
-                                {tra.course_name && <small style={{ color: "var(--text-secondary)", display: "block" }}>Course: {tra.course_name}</small>}
+                                {tra.level_name && <small style={{ color: "var(--text-secondary)", display: "block" }}>Course: {tra.level_name}</small>}
+                                {!tra.level_name && tra.course_name && <small style={{ color: "var(--text-secondary)", display: "block" }}>Course: {tra.course_name}</small>}
                               </span>
                             ) : tra.level_name ? (
                               <span>
-                                <span className="badge badge-purple" style={{ marginRight: "6px" }}>Level</span>
+                                <span className="badge badge-purple" style={{ marginRight: "6px" }}>Course</span>
                                 <strong>{tra.level_name}</strong>
-                                {tra.course_name && <small style={{ color: "var(--text-secondary)", display: "block" }}>Course: {tra.course_name}</small>}
                               </span>
                             ) : tra.course_name ? (
                               <span>
@@ -1395,19 +1455,6 @@ export default function AdminCohortsTab() {
                   placeholder="e.g. Batch 2026 Alpha"
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="grpCode">Group Code *</label>
-                <input
-                  id="grpCode"
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. GRP-B26A"
-                  value={groupCode}
-                  onChange={(e) => setGroupCode(e.target.value)}
                   required
                 />
               </div>
@@ -1465,7 +1512,7 @@ export default function AdminCohortsTab() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={submitting || !groupName.trim() || !groupCode.trim() || !groupCandType}
+                  disabled={submitting || !groupName.trim() || !groupCandType}
                 >
                   {submitting ? "Creating..." : "Save Group"}
                 </button>
@@ -1498,19 +1545,6 @@ export default function AdminCohortsTab() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="ctCode">Code *</label>
-                <input
-                  id="ctCode"
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. GRAD_TRN"
-                  value={candTypeCode}
-                  onChange={(e) => setCandTypeCode(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
                 <label className="form-label" htmlFor="ctDesc">Description</label>
                 <textarea
                   id="ctDesc"
@@ -1534,7 +1568,7 @@ export default function AdminCohortsTab() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={submitting || !candTypeName.trim() || !candTypeCode.trim()}
+                  disabled={submitting || !candTypeName.trim()}
                 >
                   {submitting ? "Creating..." : "Save Candidate Type"}
                 </button>
@@ -1864,12 +1898,50 @@ export default function AdminCohortsTab() {
 
       {/* Add Trainer Modal */}
       {showAddTrainer && (
-        <div style={{
-          position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100
-        }}>
-          <div className="card" style={{ width: "100%", maxWidth: "450px", margin: "20px" }}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(0,0,0,0.7)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1100,
+            padding: "20px",
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: "100%",
+              maxWidth: "520px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              position: "relative",
+              zIndex: 1101,
+            }}
+          >
             <h3 style={{ marginTop: 0, marginBottom: "16px", fontSize: "16px" }}>Assign Trainer to Group</h3>
+            {trainerAssignError && (
+              <div
+                className="alert alert-error"
+                role="alert"
+                style={{
+                  marginBottom: "16px",
+                  padding: "10px 14px",
+                  borderRadius: "6px",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                }}
+              >
+                {trainerAssignError}
+              </div>
+            )}
             <form onSubmit={handleAddTrainerAssignment}>
               <div className="form-group">
                 <label className="form-label" htmlFor="trnGroup">Select Group *</label>
@@ -1877,7 +1949,10 @@ export default function AdminCohortsTab() {
                   id="trnGroup"
                   className="form-input"
                   value={trainerGroupId}
-                  onChange={(e) => setTrainerGroupId(e.target.value)}
+                  onChange={(e) => {
+                    setTrainerGroupId(e.target.value);
+                    if (trainerAssignError) setTrainerAssignError(null);
+                  }}
                   required
                 >
                   <option value="">— Select Group —</option>
@@ -1894,7 +1969,10 @@ export default function AdminCohortsTab() {
                     id="trnUser"
                     className="form-input"
                     value={trainerUserId}
-                    onChange={(e) => setTrainerUserId(e.target.value)}
+                    onChange={(e) => {
+                      setTrainerUserId(e.target.value);
+                      if (trainerAssignError) setTrainerAssignError(null);
+                    }}
                     required
                   >
                     <option value="">— Select Trainer —</option>
@@ -1915,7 +1993,10 @@ export default function AdminCohortsTab() {
                       className="form-input"
                       placeholder="e.g. 4"
                       value={trainerUserId}
-                      onChange={(e) => setTrainerUserId(e.target.value)}
+                      onChange={(e) => {
+                        setTrainerUserId(e.target.value);
+                        if (trainerAssignError) setTrainerAssignError(null);
+                      }}
                       required
                     />
                     <small style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "4px", display: "block" }}>
@@ -1929,7 +2010,10 @@ export default function AdminCohortsTab() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setShowAddTrainer(false)}
+                  onClick={() => {
+                    setTrainerAssignError(null);
+                    setShowAddTrainer(false);
+                  }}
                   disabled={submitting}
                 >
                   Cancel
@@ -1948,124 +2032,244 @@ export default function AdminCohortsTab() {
       )}
       {/* Create Training Assignment Modal */}
       {showCreateTrainingModal && (
-        <div style={{
-          position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100
-        }}>
-          <div className="card" style={{ width: "100%", maxWidth: "580px", margin: "20px", maxHeight: "90vh", overflowY: "auto" }}>
-            <h3 style={{ marginTop: 0, marginBottom: "16px", fontSize: "16px" }}>Assign Learning Content</h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(0,0,0,0.7)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1100,
+            padding: "20px",
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: "95%",
+              maxWidth: "820px",
+              maxHeight: "92vh",
+              display: "flex",
+              flexDirection: "column",
+              padding: 0,
+              overflow: "hidden",
+              position: "relative",
+              zIndex: 1101,
+              border: "1px solid var(--border-color)",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.28)",
+            }}
+          >
+            <div
+              style={{
+                padding: "18px 24px",
+                borderBottom: "1px solid var(--border-color)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                backgroundColor: "var(--bg-surface)",
+                flexShrink: 0,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "var(--text-main)" }}>
+                Assign Training Curriculum
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setTrainingAssignError(null);
+                  setShowCreateTrainingModal(false);
+                }}
+                disabled={submitting}
+                aria-label="Close modal"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  fontSize: "20px",
+                  cursor: submitting ? "not-allowed" : "pointer",
+                  color: "var(--text-secondary)",
+                  padding: "4px 8px",
+                  lineHeight: 1,
+                }}
+              >
+                &times;
+              </button>
+            </div>
 
-            {trainingAssignError && (
-              <div className="alert alert-error" style={{ marginBottom: "16px" }}>
-                {trainingAssignError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateTrainingAssignment}>
-              {/* Step 1: Learning Content Type Selection */}
-              <div className="form-group" style={{ marginBottom: "16px" }}>
-                <label className="form-label" style={{ fontWeight: 600 }}>1. Learning Content Type *</label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", marginTop: "6px" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
-                    <input
-                      type="radio"
-                      name="targetType"
-                      value="COURSE"
-                      checked={targetType === "COURSE"}
-                      onChange={() => {
-                        setTargetType("COURSE");
-                        setSelectedLevelId("");
-                        setSelectedModuleId("");
-                      }}
-                    />
-                    Course
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
-                    <input
-                      type="radio"
-                      name="targetType"
-                      value="LEVEL"
-                      checked={targetType === "LEVEL"}
-                      onChange={() => {
-                        setTargetType("LEVEL");
-                        setSelectedCourseId("");
-                        setSelectedModuleId("");
-                        setSelectedLevelId((prev) => {
-                          if (prev) return prev;
-                          const sorted = [...(curriculumList.levels || [])].sort(
-                            (a, b) => (a.order || 0) - (b.order || 0)
-                          );
-                          return sorted.length > 0 ? String(sorted[0].id) : "";
-                        });
-                      }}
-                    />
-                    Course Level
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
-                    <input
-                      type="radio"
-                      name="targetType"
-                      value="MODULE"
-                      checked={targetType === "MODULE"}
-                      onChange={() => {
-                        setTargetType("MODULE");
-                        setSelectedCourseId("");
-                        setSelectedLevelId("");
-                        setSelectedModuleId("");
-                      }}
-                    />
-                    Module
-                  </label>
-                </div>
-              </div>
-
-              {targetType === "COURSE" && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="assignCourse">Select Course *</label>
-                  <select
-                    id="assignCourse"
-                    className="form-input"
-                    value={selectedCourseId}
-                    onChange={(e) => setSelectedCourseId(e.target.value)}
-                    required
-                    disabled={curriculumLoading}
+            <form
+              onSubmit={handleCreateTrainingAssignment}
+              style={{ display: "flex", flexDirection: "column", overflow: "hidden", flex: 1, margin: 0 }}
+            >
+              <div
+                ref={trainingModalBodyRef}
+                style={{
+                  padding: "22px 24px",
+                  overflowY: "auto",
+                  flex: 1,
+                }}
+              >
+                {trainingAssignError && (
+                  <div
+                    className="alert alert-error"
+                    role="alert"
+                    style={{
+                      marginBottom: "16px",
+                      padding: "12px 14px",
+                      borderRadius: "6px",
+                      fontSize: "13px",
+                      fontWeight: 500,
+                      position: "relative",
+                      zIndex: 2,
+                    }}
                   >
-                    <option value="">-- Choose Course --</option>
-                    {curriculumList.courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.code}) [{c.status}]
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                    {trainingAssignError}
+                  </div>
+                )}
 
-              {targetType === "LEVEL" && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="assignLevel">Select Course Level *</label>
-                  <select
-                    id="assignLevel"
-                    className="form-input"
-                    value={selectedLevelId}
-                    onChange={(e) => setSelectedLevelId(e.target.value)}
-                    required
-                    disabled={curriculumLoading}
-                  >
-                    <option value="">-- Choose Course Level --</option>
-                    {(curriculumList.levels || []).map((lvl) => (
-                      <option key={lvl.id} value={lvl.id}>
-                        {lvl.name} (Tier #{lvl.order}){lvl.course_name ? ` — ${lvl.course_name}` : ""}
-                      </option>
-                    ))}
-                  </select>
+                {/* Step 1: Learning Content Type Selection */}
+                <div className="form-group" style={{ marginBottom: "16px" }}>
+                  <label className="form-label" style={{ fontWeight: 600 }}>1. Learning Content Type *</label>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "18px", marginTop: "6px" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
+                      <input
+                        type="radio"
+                        name="targetType"
+                        value="LEVEL"
+                        checked={targetType === "LEVEL"}
+                        onChange={() => {
+                          setTargetType("LEVEL");
+                          setSelectedModuleId("");
+                        }}
+                      />
+                      Course
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
+                      <input
+                        type="radio"
+                        name="targetType"
+                        value="MODULE"
+                        checked={targetType === "MODULE"}
+                        onChange={() => {
+                          setTargetType("MODULE");
+                          setSelectedModuleId("");
+                        }}
+                      />
+                      Module
+                    </label>
+                  </div>
                 </div>
-              )}
 
-              {targetType === "MODULE" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                {targetType === "LEVEL" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" htmlFor="assignModLevel">Filter by Level (Optional)</label>
+                      <label className="form-label" htmlFor="assignLevel">Select Course *</label>
+                      <select
+                        id="assignLevel"
+                        className="form-input"
+                        value={selectedLevelId}
+                        onChange={(e) => setSelectedLevelId(e.target.value)}
+                        required
+                        disabled={curriculumLoading}
+                      >
+                        <option value="">-- Choose Course --</option>
+                        {(curriculumList.levels || []).map((lvl) => (
+                          <option key={lvl.id} value={lvl.id}>
+                            {lvl.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedLevelId && (() => {
+                      const selectedCat = (curriculumList.levels || []).find(
+                        (lvl) => String(lvl.id) === String(selectedLevelId)
+                      );
+                      const categoryModules = (curriculumList.modules || [])
+                        .filter((m) => String(m.level) === String(selectedLevelId))
+                        .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+                      return (
+                        <div
+                          style={{
+                            backgroundColor: "var(--bg-surface, rgba(99, 102, 241, 0.04))",
+                            border: "1px solid var(--border-color)",
+                            borderRadius: "6px",
+                            padding: "12px 14px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              marginBottom: "8px",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              color: "var(--text-main)",
+                            }}
+                          >
+                            <span>
+                              Modules in {selectedCat ? selectedCat.name : "Selected Course"} ({categoryModules.length})
+                            </span>
+                            <span style={{ fontSize: "11px", fontWeight: 400, color: "var(--text-secondary)" }}>
+                              Assigning full course, or pick a single module
+                            </span>
+                          </div>
+                          {categoryModules.length === 0 ? (
+                            <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                              No modules configured under this course yet.
+                            </div>
+                          ) : (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "180px", overflowY: "auto" }}>
+                              {categoryModules.map((mod) => (
+                                <div
+                                  key={mod.id}
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    padding: "6px 8px",
+                                    borderRadius: "4px",
+                                    fontSize: "12px",
+                                    backgroundColor: "var(--bg-card)",
+                                    border: "1px solid var(--border-color)",
+                                  }}
+                                >
+                                  <span style={{ color: "var(--text-main)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {mod.name} <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>[{mod.status}]</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => {
+                                      setTargetType("MODULE");
+                                      setSelectedLevelId(String(selectedLevelId));
+                                      setSelectedModuleId(String(mod.id));
+                                    }}
+                                    style={{ padding: "3px 10px", fontSize: "11px", flexShrink: 0 }}
+                                  >
+                                    Assign Module Only
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {targetType === "MODULE" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" htmlFor="assignModLevel">Filter by Course (Optional)</label>
                       <select
                         id="assignModLevel"
                         className="form-input"
@@ -2076,216 +2280,242 @@ export default function AdminCohortsTab() {
                         }}
                         disabled={curriculumLoading}
                       >
-                        <option value="">-- All Levels --</option>
+                        <option value="">-- All Courses --</option>
                         {(curriculumList.levels || []).map((lvl) => (
                           <option key={lvl.id} value={lvl.id}>
-                            {lvl.name} (Tier #{lvl.order})
+                            {lvl.name}
                           </option>
                         ))}
                       </select>
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" htmlFor="assignModCourse">Filter by Course (Optional)</label>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="assignMod">Select Module *</label>
                       <select
-                        id="assignModCourse"
+                        id="assignMod"
                         className="form-input"
-                        value={selectedCourseId}
-                        onChange={(e) => {
-                          setSelectedCourseId(e.target.value);
-                          setSelectedModuleId("");
-                        }}
+                        value={selectedModuleId}
+                        onChange={(e) => setSelectedModuleId(e.target.value)}
+                        required
                         disabled={curriculumLoading}
                       >
-                        <option value="">-- All / Independent Modules --</option>
-                        {curriculumList.courses.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.code})
-                          </option>
-                        ))}
+                        <option value="">-- Choose Module --</option>
+                        {curriculumList.modules
+                          .filter((m) => {
+                            if (selectedLevelId && String(m.level) !== String(selectedLevelId)) return false;
+                            return true;
+                          })
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}{m.level_name ? ` [${m.level_name}]` : ""} [{m.status}]
+                            </option>
+                          ))}
                       </select>
+                      {curriculumList.modules.filter((m) => {
+                        if (selectedLevelId && String(m.level) !== String(selectedLevelId)) return false;
+                        return true;
+                      }).length === 0 && (
+                        <small style={{ color: "var(--status-warning, #f59e0b)", fontSize: "11px", marginTop: "4px", display: "block" }}>
+                          No modules found matching the selected course.
+                        </small>
+                      )}
                     </div>
                   </div>
+                )}
 
+                {/* Step 2: Recipient Type Selection */}
+                <div className="form-group" style={{ marginTop: "18px", marginBottom: "16px" }}>
+                  <label className="form-label" style={{ fontWeight: 600 }}>2. Recipient Type *</label>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "18px", marginTop: "6px" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
+                      <input
+                        type="radio"
+                        name="recipientType"
+                        value="GROUP"
+                        checked={recipientType === "GROUP"}
+                        onChange={() => {
+                          setRecipientType("GROUP");
+                          setSelectedCandTypeId("");
+                          setSelectedLearnerId("");
+                          if (!selectedGroupId && groups.length > 0) setSelectedGroupId(String(groups[0].id));
+                        }}
+                      />
+                      Learner Group (Cohort)
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
+                      <input
+                        type="radio"
+                        name="recipientType"
+                        value="CANDIDATE_TYPE"
+                        checked={recipientType === "CANDIDATE_TYPE"}
+                        onChange={() => {
+                          setRecipientType("CANDIDATE_TYPE");
+                          setSelectedGroupId("");
+                          setSelectedLearnerId("");
+                          if (!selectedCandTypeId && candidateTypes.length > 0) setSelectedCandTypeId(String(candidateTypes[0].id));
+                        }}
+                      />
+                      Candidate Type
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
+                      <input
+                        type="radio"
+                        name="recipientType"
+                        value="LEARNER"
+                        checked={recipientType === "LEARNER"}
+                        onChange={() => {
+                          setRecipientType("LEARNER");
+                          setSelectedGroupId("");
+                          setSelectedCandTypeId("");
+                          if (!selectedLearnerId && learners.length > 0) setSelectedLearnerId(String(learners[0].id));
+                        }}
+                      />
+                      Individual Learner
+                    </label>
+                  </div>
+                </div>
+
+                {recipientType === "GROUP" && (
                   <div className="form-group">
-                    <label className="form-label" htmlFor="assignMod">Select Module *</label>
+                    <label className="form-label" htmlFor="assignGroup">Select Learner Group *</label>
                     <select
-                      id="assignMod"
+                      id="assignGroup"
                       className="form-input"
-                      value={selectedModuleId}
-                      onChange={(e) => setSelectedModuleId(e.target.value)}
+                      value={selectedGroupId}
+                      onChange={(e) => setSelectedGroupId(e.target.value)}
                       required
-                      disabled={curriculumLoading}
                     >
-                      <option value="">-- Choose Module --</option>
-                      {curriculumList.modules
-                        .filter((m) => {
-                          if (selectedLevelId && String(m.level) !== String(selectedLevelId)) return false;
-                          if (selectedCourseId && String(m.course) !== String(selectedCourseId)) return false;
-                          return true;
-                        })
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name} (Order: {m.order}){m.level_name ? ` [${m.level_name}]` : ""} [{m.status}]
-                          </option>
-                        ))}
+                      <option value="">-- Choose Learner Group --</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name} ({g.code}){g.candidate_type_name ? ` • Type: ${g.candidate_type_name}` : ""}
+                        </option>
+                      ))}
                     </select>
-                    {curriculumList.modules.filter((m) => {
-                      if (selectedLevelId && String(m.level) !== String(selectedLevelId)) return false;
-                      if (selectedCourseId && String(m.course) !== String(selectedCourseId)) return false;
-                      return true;
-                    }).length === 0 && (
+                  </div>
+                )}
+
+                {recipientType === "CANDIDATE_TYPE" && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="assignCandType">Select Candidate Type *</label>
+                    <select
+                      id="assignCandType"
+                      className="form-input"
+                      value={selectedCandTypeId}
+                      onChange={(e) => setSelectedCandTypeId(e.target.value)}
+                      required
+                    >
+                      <option value="">-- Choose Candidate Type --</option>
+                      {candidateTypes.map((ct) => (
+                        <option key={ct.id} value={ct.id}>
+                          {ct.name} ({ct.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {recipientType === "LEARNER" && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="assignLearner">Select Individual Learner *</label>
+                    <select
+                      id="assignLearner"
+                      className="form-input"
+                      value={selectedLearnerId}
+                      onChange={(e) => setSelectedLearnerId(e.target.value)}
+                      required
+                      disabled={learnersLoading}
+                    >
+                      <option value="">-- Choose Learner --</option>
+                      {learners
+                        .filter((l) => l.is_active !== false)
+                        .map((l) => {
+                          const nameDisplay = [l.first_name, l.last_name].filter(Boolean).join(" ");
+                          return (
+                            <option key={l.id} value={l.id}>
+                              @{l.username} {nameDisplay ? `(${nameDisplay})` : ""} {l.email ? `• ${l.email}` : ""}
+                            </option>
+                          );
+                        })}
+                    </select>
+                    {learners.length === 0 && !learnersLoading && (
                       <small style={{ color: "var(--status-warning, #f59e0b)", fontSize: "11px", marginTop: "4px", display: "block" }}>
-                        No modules found matching the selected filters.
+                        No active learners found in the system.
                       </small>
                     )}
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Step 2: Recipient Type Selection */}
-              <div className="form-group" style={{ marginTop: "18px", marginBottom: "16px" }}>
-                <label className="form-label" style={{ fontWeight: 600 }}>2. Recipient Type *</label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", marginTop: "6px" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
-                    <input
-                      type="radio"
-                      name="recipientType"
-                      value="GROUP"
-                      checked={recipientType === "GROUP"}
-                      onChange={() => {
-                        setRecipientType("GROUP");
-                        setSelectedCandTypeId("");
-                        setSelectedLearnerId("");
-                        if (!selectedGroupId && groups.length > 0) setSelectedGroupId(String(groups[0].id));
-                      }}
-                    />
-                    Learner Group (Cohort)
+                {/* Step 3: Assign Trainer */}
+                <div className="form-group" style={{ marginTop: "16px" }}>
+                  <label className="form-label" htmlFor="assignTrainer" style={{ fontWeight: 600 }}>
+                    3. Assign Trainer
                   </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
-                    <input
-                      type="radio"
-                      name="recipientType"
-                      value="CANDIDATE_TYPE"
-                      checked={recipientType === "CANDIDATE_TYPE"}
-                      onChange={() => {
-                        setRecipientType("CANDIDATE_TYPE");
-                        setSelectedGroupId("");
-                        setSelectedLearnerId("");
-                        if (!selectedCandTypeId && candidateTypes.length > 0) setSelectedCandTypeId(String(candidateTypes[0].id));
-                      }}
-                    />
-                    Candidate Type
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "13px" }}>
-                    <input
-                      type="radio"
-                      name="recipientType"
-                      value="LEARNER"
-                      checked={recipientType === "LEARNER"}
-                      onChange={() => {
-                        setRecipientType("LEARNER");
-                        setSelectedGroupId("");
-                        setSelectedCandTypeId("");
-                        if (!selectedLearnerId && learners.length > 0) setSelectedLearnerId(String(learners[0].id));
-                      }}
-                    />
-                    Individual Learner
-                  </label>
-                </div>
-              </div>
-
-              {recipientType === "GROUP" && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="assignGroup">Select Learner Group *</label>
                   <select
-                    id="assignGroup"
+                    id="assignTrainer"
                     className="form-input"
-                    value={selectedGroupId}
-                    onChange={(e) => setSelectedGroupId(e.target.value)}
-                    required
+                    value={selectedAssignTrainerId}
+                    onChange={(e) => setSelectedAssignTrainerId(e.target.value)}
                   >
-                    <option value="">-- Choose Learner Group --</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} ({g.code}){g.candidate_type_name ? ` • Type: ${g.candidate_type_name}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {recipientType === "CANDIDATE_TYPE" && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="assignCandType">Select Candidate Type *</label>
-                  <select
-                    id="assignCandType"
-                    className="form-input"
-                    value={selectedCandTypeId}
-                    onChange={(e) => setSelectedCandTypeId(e.target.value)}
-                    required
-                  >
-                    <option value="">-- Choose Candidate Type --</option>
-                    {candidateTypes.map((ct) => (
-                      <option key={ct.id} value={ct.id}>
-                        {ct.name} ({ct.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {recipientType === "LEARNER" && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="assignLearner">Select Individual Learner *</label>
-                  <select
-                    id="assignLearner"
-                    className="form-input"
-                    value={selectedLearnerId}
-                    onChange={(e) => setSelectedLearnerId(e.target.value)}
-                    required
-                    disabled={learnersLoading}
-                  >
-                    <option value="">-- Choose Learner --</option>
-                    {learners
-                      .filter((l) => l.is_active !== false)
-                      .map((l) => {
-                        const nameDisplay = [l.first_name, l.last_name].filter(Boolean).join(" ");
+                    <option value="">-- Select Trainer --</option>
+                    {trainers
+                      .filter((t) => t.is_active !== false)
+                      .map((t) => {
+                        const fullName = [t.first_name, t.last_name].filter(Boolean).join(" ");
                         return (
-                          <option key={l.id} value={l.id}>
-                            @{l.username} {nameDisplay ? `(${nameDisplay})` : ""} {l.email ? `• ${l.email}` : ""}
+                          <option key={t.id} value={t.id}>
+                            {fullName ? `${fullName} (@${t.username})` : `@${t.username}`} {t.email ? `• ${t.email}` : ""}
                           </option>
                         );
                       })}
                   </select>
-                  {learners.length === 0 && !learnersLoading && (
-                    <small style={{ color: "var(--status-warning, #f59e0b)", fontSize: "11px", marginTop: "4px", display: "block" }}>
-                      No active learners found in the system.
-                    </small>
-                  )}
+                  {selectedAssignTrainerId && (() => {
+                    const chosenTrainer = trainers.find((t) => String(t.id) === String(selectedAssignTrainerId));
+                    if (!chosenTrainer) return null;
+                    const chosenName = [chosenTrainer.first_name, chosenTrainer.last_name].filter(Boolean).join(" ");
+                    return (
+                      <div style={{ marginTop: "6px", fontSize: "12px", color: "var(--accent-secondary)" }}>
+                        Selected Trainer: <strong>{chosenName || `@${chosenTrainer.username}`}</strong>
+                        {chosenName ? ` (@${chosenTrainer.username})` : ""}
+                      </div>
+                    );
+                  })()}
                 </div>
-              )}
 
-              {/* Step 3: Optional Due Date */}
-              <div className="form-group" style={{ marginTop: "16px" }}>
-                <label className="form-label" htmlFor="assignDueDate">Completion Due Date (Optional)</label>
-                <input
-                  id="assignDueDate"
-                  type="date"
-                  className="form-input"
-                  value={assignmentDueDate}
-                  onChange={(e) => setAssignmentDueDate(e.target.value)}
-                />
-                <small style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "4px", display: "block" }}>
-                  Optional deadline for this assignment.
-                </small>
+                {/* Step 4: Optional Due Date */}
+                <div className="form-group" style={{ marginTop: "16px", marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="assignDueDate">Completion Due Date (Optional)</label>
+                  <input
+                    id="assignDueDate"
+                    type="date"
+                    className="form-input"
+                    value={assignmentDueDate}
+                    onChange={(e) => setAssignmentDueDate(e.target.value)}
+                  />
+                  <small style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "4px", display: "block" }}>
+                    Optional deadline for this assignment.
+                  </small>
+                </div>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "24px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "10px",
+                  padding: "16px 24px",
+                  borderTop: "1px solid var(--border-color)",
+                  backgroundColor: "var(--bg-surface)",
+                  flexShrink: 0,
+                }}
+              >
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setShowCreateTrainingModal(false)}
+                  onClick={() => {
+                    setTrainingAssignError(null);
+                    setShowCreateTrainingModal(false);
+                  }}
                   disabled={submitting}
                 >
                   Cancel
@@ -2295,7 +2525,6 @@ export default function AdminCohortsTab() {
                   className="btn btn-primary"
                   disabled={
                     submitting ||
-                    (targetType === "COURSE" && !selectedCourseId) ||
                     (targetType === "LEVEL" && !selectedLevelId) ||
                     (targetType === "MODULE" && !selectedModuleId) ||
                     (recipientType === "GROUP" && !selectedGroupId) ||
@@ -2433,7 +2662,7 @@ export default function AdminCohortsTab() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th style={{ width: "60px" }}>S.No.</th>
+                          <th style={{ width: "60px" }}>S.No</th>
                           <th>Learner Name</th>
                           <th>Email Address</th>
                           <th>Candidate Type</th>
@@ -2638,7 +2867,7 @@ export default function AdminCohortsTab() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th style={{ width: "60px" }}>S.No.</th>
+                          <th style={{ width: "60px" }}>S.No</th>
                           <th>Learner Name</th>
                           <th>Email Address</th>
                           <th>Assigned Group</th>

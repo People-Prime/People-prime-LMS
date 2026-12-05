@@ -182,50 +182,6 @@ export default function TrainerAssessmentViewerTab() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-      {/* Read-Only Notice Banner */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "12px 18px",
-          backgroundColor: "rgba(59, 130, 246, 0.08)",
-          border: "1px solid rgba(59, 130, 246, 0.25)",
-          borderRadius: "8px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <div
-            style={{
-              width: "28px",
-              height: "28px",
-              borderRadius: "6px",
-              backgroundColor: "rgba(59, 130, 246, 0.15)",
-              color: "#3b82f6",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <div>
-            <span style={{ fontWeight: "700", fontSize: "13px", color: "var(--text-main)" }}>
-              Read-Only Assessment Question Bank
-            </span>
-            <p style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)" }}>
-              Inspection mode: trainers have verified read-only access to all Admin-published module assessments, answer options, and correct answers. Question creation and editing are reserved for Administrators.
-            </p>
-          </div>
-        </div>
-        <span className="badge badge-info" style={{ fontSize: "11px", fontWeight: "700", whiteSpace: "nowrap" }}>
-          Read-Only Mode
-        </span>
-      </div>
-
       {/* Module Selector & Filter Header */}
       <div className="card" style={{ padding: "20px" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", alignItems: "flex-end", justifyContent: "space-between" }}>

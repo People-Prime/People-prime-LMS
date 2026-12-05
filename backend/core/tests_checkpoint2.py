@@ -86,11 +86,20 @@ class LevelAccessScopingTest(APITestCase):
         TrainingAssignment.objects.filter(learner=self.learner_ind).update(is_active=False)
         self.assertEqual(self._module_ids(self.learner_ind), set())
 
-    def test_trainer_sees_published_courseless_curriculum_but_not_drafts(self):
+    def test_trainer_sees_only_assigned_published_courseless_curriculum_and_not_drafts(self):
+        # Before assignment, trainer sees nothing
+        self.assertEqual(self._module_ids(self.trainer), set())
+
+        # Assign trainer to self.group (which has Level 1 assigned)
+        TrainerGroupAssignment.objects.create(group=self.group, trainer=self.trainer, is_active=True)
+
         ids = self._module_ids(self.trainer)
-        self.assertTrue({m.id for m in self.l1_mods} | {self.l2_mod.id, self.l3_mod.id} <= ids)
+        self.assertEqual(ids, {m.id for m in self.l1_mods})
         self.assertNotIn(self.l1_draft.id, ids)
-        self.assertEqual(self.client.get(f"/api/submodules/{self.l2_sub.pk}/").status_code, status.HTTP_200_OK)
+        self.assertNotIn(self.l2_mod.id, ids)
+        self.assertNotIn(self.l3_mod.id, ids)
+        self.assertEqual(self.client.get(f"/api/submodules/{self.l1_sub.pk}/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(f"/api/submodules/{self.l2_sub.pk}/").status_code, status.HTTP_404_NOT_FOUND)
 
     def test_trainer_cannot_modify_modules(self):
         self.client.force_authenticate(user=self.trainer)
@@ -445,21 +454,29 @@ class CourseLevelAndModuleValidationAPITest(APITestCase):
         ]:
             self.assertIn(expected, ids)
 
-    def test_trainer_visibility_of_independent_and_published_levels(self):
-        """Trainer sees Levels of published Courses and independent Levels containing published Modules."""
+    def test_trainer_visibility_of_assigned_independent_and_published_levels(self):
+        """Trainer sees only explicitly assigned published Levels and never unassigned or draft Levels."""
+        ct = CandidateType.objects.create(name="Ind Trainer CT", code="INDTRCT")
+        grp = LearnerGroup.objects.create(name="Ind Trainer Group", code="INDTRG", candidate_type=ct)
+        TrainerGroupAssignment.objects.create(group=grp, trainer=self.trainer, is_active=True)
+        TrainingAssignment.objects.create(level=self.ca_lvl1, learner_group=grp, assigned_by=self.admin)
+        TrainingAssignment.objects.create(level=self.ind_lvl_pub, learner_group=grp, assigned_by=self.admin)
+        TrainingAssignment.objects.create(level=self.cd_lvl1, learner_group=grp, assigned_by=self.admin)
+        TrainingAssignment.objects.create(level=self.ind_lvl_draft_only, learner_group=grp, assigned_by=self.admin)
+
         self.client.force_authenticate(user=self.trainer)
         res = self.client.get("/api/course-levels/")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         ids = self._ids(res)
 
-        # Visible: levels of published courses + independent levels with published modules
+        # Visible: assigned levels of published course + assigned independent level with published modules
         self.assertIn(self.ca_lvl1.id, ids)
-        self.assertIn(self.ca_lvl2.id, ids)
-        self.assertIn(self.cb_lvl1.id, ids)
         self.assertIn(self.ind_lvl_pub.id, ids)
-        self.assertIn(self.ind_lvl_sibling.id, ids)
 
-        # Hidden: level of draft course + independent level with only draft modules
+        # Hidden: unassigned levels + draft course level + independent level with only draft modules
+        self.assertNotIn(self.ca_lvl2.id, ids)
+        self.assertNotIn(self.cb_lvl1.id, ids)
+        self.assertNotIn(self.ind_lvl_sibling.id, ids)
         self.assertNotIn(self.cd_lvl1.id, ids)
         self.assertNotIn(self.ind_lvl_draft_only.id, ids)
 

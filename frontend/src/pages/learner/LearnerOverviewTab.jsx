@@ -209,7 +209,7 @@ export default function LearnerOverviewTab({ onNavigateToCourses, onSelectCourse
           type: "LEVEL",
           course: {
             id: null,
-            name: lvl.name,
+            name: (lvl.name || "").trim() || "Training Course",
             status: "PUBLISHED",
           },
           level: lvl,
@@ -624,10 +624,10 @@ export default function LearnerOverviewTab({ onNavigateToCourses, onSelectCourse
                 currentLevel = courseLevels.find((lvl) => lvl.course === course.id) || null;
               }
 
-              // Format Level title: Level {order or name} - "{level name or description}"
-              let levelDisplay = "Level 1";
+              // Format Course title using configured CourseLevel name
+              let levelDisplay = course?.name || "Training Course";
               if (currentLevel) {
-                const lvlName = currentLevel.name || `Level ${currentLevel.order || 1}`;
+                const lvlName = (currentLevel.name || "").trim() || currentLevel.course_name || course?.name || "Training Course";
                 if (currentLevel.description) {
                   levelDisplay = `${lvlName} – "${currentLevel.description.replace(/\.$/, "")}"`;
                 } else if (resumeModule?.level_name && resumeModule.level_name !== lvlName) {
@@ -694,7 +694,7 @@ export default function LearnerOverviewTab({ onNavigateToCourses, onSelectCourse
                           marginBottom: "2px",
                         }}
                       >
-                        Level
+                        Course
                       </span>
                       <h3
                         style={{

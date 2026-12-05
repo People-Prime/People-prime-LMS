@@ -294,7 +294,7 @@ export default function ReportsView({ portalRole = "ADMIN" }) {
                   My Course Progress Overview
                 </h3>
                 <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>
-                  Detailed course level progress, assessment results, and module-wise reading status.
+                  Detailed course progress, assessment results, and module-wise reading status.
                 </p>
               </div>
             </div>
@@ -320,7 +320,7 @@ export default function ReportsView({ portalRole = "ADMIN" }) {
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                           <h4 style={{ margin: 0, fontSize: "15px", fontWeight: "700", color: "var(--text-main)" }}>
-                            {lp.course_name || lp.level_name || "Level 1"}
+                            {(lp.level_name || "").trim() || (lp.course_name || "").trim() || "Training Course"}
                           </h4>
                           <span className={`badge ${lp.enrollment_status === "COMPLETED" ? "badge-success" : lp.enrollment_status === "IN_PROGRESS" ? "badge-info" : "badge-secondary"}`}>
                             {lp.enrollment_status === "COMPLETED" ? "Completed" : lp.enrollment_status === "IN_PROGRESS" ? "In Progress" : "Not Started"}

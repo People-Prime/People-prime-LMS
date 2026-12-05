@@ -100,13 +100,10 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
   // Module Modal State
   const [showModuleModal, setShowModuleModal] = useState(false);
   const [editingModuleId, setEditingModuleId] = useState(null);
-  const [moduleCourseId, setModuleCourseId] = useState("");
   const [moduleLevelId, setModuleLevelId] = useState("");
   const [moduleName, setModuleName] = useState("");
   const [moduleDescription, setModuleDescription] = useState("");
-  const [moduleOrder, setModuleOrder] = useState(1);
-  const [moduleDuration, setModuleDuration] = useState("");
-  const [moduleStatus, setModuleStatus] = useState("DRAFT");
+  const [moduleStatus, setModuleStatus] = useState("PUBLISHED");
 
   // CourseLevel Management Modal State
   const [showLevelModal, setShowLevelModal] = useState(false);
@@ -491,37 +488,21 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
   // ---------------------------------------------------------------------------
   // Module CRUD Handlers
   // ---------------------------------------------------------------------------
-  const handleOpenCreateModuleModal = (preselectedCourseId, preselectedLevelId = "") => {
+  const handleOpenCreateModuleModal = (_preselectedCourseId, preselectedLevelId = "") => {
     setEditingModuleId(null);
-    setModuleCourseId(
-      preselectedCourseId !== undefined && preselectedCourseId !== null
-        ? String(preselectedCourseId)
-        : selectedCourse
-        ? String(selectedCourse.id)
-        : ""
-    );
     setModuleLevelId(preselectedLevelId ? String(preselectedLevelId) : "");
     setModuleName("");
     setModuleDescription("");
-    setModuleOrder(modules.length + 1);
-    setModuleDuration("");
-    setModuleStatus("DRAFT");
+    setModuleStatus("PUBLISHED");
     setError(null);
     setShowModuleModal(true);
   };
 
   const handleOpenEditModuleModal = (module) => {
     setEditingModuleId(module.id);
-    setModuleCourseId(module.course !== null && module.course !== undefined ? String(module.course) : "");
     setModuleLevelId(module.level !== null && module.level !== undefined ? String(module.level) : "");
     setModuleName(module.name);
     setModuleDescription(module.description || "");
-    setModuleOrder(module.order ?? 1);
-    setModuleDuration(
-      module.estimated_duration_minutes !== null && module.estimated_duration_minutes !== undefined && module.estimated_duration_minutes > 0
-        ? String(module.estimated_duration_minutes)
-        : ""
-    );
     setModuleStatus(module.status || "DRAFT");
     setError(null);
     setShowModuleModal(true);
@@ -571,27 +552,22 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
       return;
     }
     if (!moduleLevelId) {
-      setError("A Course Level is required for every module.");
+      setError("A Course is required for every module.");
       return;
     }
 
-    const parsedDuration =
-      moduleDuration === "" || moduleDuration === null || moduleDuration === undefined
-        ? 0
-        : parseInt(moduleDuration, 10);
+    const isEditing = Boolean(editingModuleId);
+    const targetLevelObj = courseLevels.find((lvl) => String(lvl.id) === String(moduleLevelId));
 
     const payload = {
-      course: moduleCourseId ? parseInt(moduleCourseId, 10) : null,
       level: parseInt(moduleLevelId, 10),
       name: moduleName.trim(),
       description: moduleDescription.trim(),
-      order: parseInt(moduleOrder, 10) || 1,
-      estimated_duration_minutes: isNaN(parsedDuration) ? 0 : Math.max(0, parsedDuration),
       status: moduleStatus,
     };
-
-    const isEditing = Boolean(editingModuleId);
-    const targetLevelObj = courseLevels.find((lvl) => String(lvl.id) === String(moduleLevelId));
+    if (!isEditing && targetLevelObj?.course) {
+      payload.course = targetLevelObj.course;
+    }
 
     setConfirmConfig({
       show: true,
@@ -681,7 +657,7 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
   const handleOpenCreateLevelModal = () => {
     setEditingLevelId(null);
     setLevelCourseId(selectedCourse ? String(selectedCourse.id) : "");
-    setLevelName(`Level ${courseLevels.length + 1}`);
+    setLevelName("");
     setLevelOrder(courseLevels.length + 1);
     setLevelDescription("");
     setError(null);
@@ -744,12 +720,12 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
 
     setConfirmConfig({
       show: true,
-      title: isEditing ? "Confirm Level Update" : "Confirm Level Creation",
+      title: isEditing ? "Confirm Course Update" : "Confirm Course Creation",
       message: isEditing
-        ? `Are you sure you want to update this level? Name: "${payload.name}", Sequence Order: ${payload.order}${payload.description ? `, Description: "${payload.description}"` : ""}.`
-        : `Are you sure you want to create "${payload.name}" at sequence order ${payload.order}?`,
-      affectedItem: `${payload.name} (Tier #${payload.order})`,
-      confirmLabel: isEditing ? "Save Changes" : "Create Level",
+        ? `Are you sure you want to update "${payload.name}"? Sequence Order: ${payload.order}${payload.description ? `, Description: "${payload.description}"` : ""}.`
+        : `Are you sure you want to create "${payload.name}"?`,
+      affectedItem: `${payload.name}`,
+      confirmLabel: isEditing ? "Save Changes" : "Create",
       cancelLabel: "Cancel",
       isDanger: false,
       onConfirm: async () => {
@@ -1697,11 +1673,11 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
             className="modal-container"
             style={{
               backgroundColor: "var(--bg-card, #ffffff)",
-              borderRadius: "8px",
-              boxShadow: "0 10px 30px rgba(0, 0, 0, 0.25)",
-              maxWidth: "680px",
-              width: "100%",
-              maxHeight: "90vh",
+              borderRadius: "10px",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.28)",
+              maxWidth: "820px",
+              width: "95%",
+              maxHeight: "92vh",
               display: "flex",
               flexDirection: "column",
               overflow: "hidden",
@@ -1712,7 +1688,7 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
             <div
               className="modal-header"
               style={{
-                padding: "16px 20px",
+                padding: "18px 24px",
                 borderBottom: "1px solid var(--border-color)",
                 display: "flex",
                 alignItems: "center",
@@ -1721,7 +1697,7 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                 flexShrink: 0,
               }}
             >
-              <h3 className="modal-title" style={{ margin: 0, fontSize: "17px", fontWeight: "700", color: "var(--text-main)" }}>
+              <h3 className="modal-title" style={{ margin: 0, fontSize: "18px", fontWeight: "700", color: "var(--text-main)" }}>
                 {editingModuleId ? "Edit Module" : "Create New Module"}
               </h3>
               <button
@@ -1748,9 +1724,9 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                 style={{
                   display: "flex",
                   flexDirection: "column",
-                  gap: "14px",
+                  gap: "16px",
                   overflowY: "auto",
-                  padding: "20px",
+                  padding: "22px 24px",
                   flex: 1,
                 }}
               >
@@ -1771,33 +1747,18 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                   </div>
                 )}
                 <div className="form-group">
-                  <label className="form-label">Course Level <span style={{ color: "var(--status-error)" }}>*</span></label>
+                  <label className="form-label">Course <span style={{ color: "var(--status-error)" }}>*</span></label>
                   <select
                     className="form-input"
                     value={moduleLevelId}
                     onChange={(e) => setModuleLevelId(e.target.value)}
                     required
                   >
-                    <option value="">-- Select Course Level --</option>
-                    {courseLevels
-                      .filter((lvl) => !moduleCourseId || !lvl.course || lvl.course === parseInt(moduleCourseId, 10))
-                      .map((lvl) => (
-                        <option key={lvl.id} value={lvl.id}>
-                          {lvl.name} (Sequence #{lvl.order})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Parent Course (Optional)</label>
-                  <select
-                    className="form-input"
-                    value={moduleCourseId}
-                    onChange={(e) => setModuleCourseId(e.target.value)}
-                  >
-                    <option value="">-- No Parent Course (Independent Level Module) --</option>
-                    {courses.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
+                    <option value="">-- Select Course --</option>
+                    {courseLevels.map((lvl) => (
+                      <option key={lvl.id} value={lvl.id}>
+                        {lvl.name}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1815,33 +1776,10 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                   <label className="form-label">Description</label>
                   <textarea
                     className="form-input"
-                    rows="3"
+                    rows="5"
                     value={moduleDescription}
                     onChange={(e) => setModuleDescription(e.target.value)}
                   />
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                  <div className="form-group">
-                    <label className="form-label">Order</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={moduleOrder}
-                      onChange={(e) => setModuleOrder(e.target.value)}
-                      min="1"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Duration (min, optional)</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      placeholder="e.g. 30 (optional)"
-                      value={moduleDuration}
-                      onChange={(e) => setModuleDuration(e.target.value)}
-                      min="0"
-                    />
-                  </div>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Status</label>
@@ -1862,7 +1800,7 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                   display: "flex",
                   justifyContent: "flex-end",
                   gap: "10px",
-                  padding: "14px 20px",
+                  padding: "16px 24px",
                   borderTop: "1px solid var(--border-color)",
                   backgroundColor: "var(--bg-surface)",
                   flexShrink: 0,
@@ -1988,11 +1926,11 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                   </div>
                 )}
                 <div className="form-group">
-                  <label className="form-label">Level Name <span style={{ color: "var(--status-error)" }}>*</span></label>
+                  <label className="form-label">Course Name <span style={{ color: "var(--status-error)" }}>*</span></label>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="e.g. Level 1, Level 2, Level 3, Level 4"
+                    placeholder="e.g. Freshers, Seniors, Sales Training"
                     value={levelName}
                     onChange={(e) => setLevelName(e.target.value)}
                     required
@@ -2014,7 +1952,7 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                   <textarea
                     className="form-input"
                     rows="3"
-                    placeholder="Brief description of skills or prerequisites for this level"
+                    placeholder="Brief description of skills or prerequisites for this course"
                     value={levelDescription}
                     onChange={(e) => setLevelDescription(e.target.value)}
                   />
@@ -2041,7 +1979,7 @@ export default function AdminCurriculumTab({ initialWorkspaceTab = null, onWorks
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? "Saving..." : editingLevelId ? "Save Changes" : "Create Level"}
+                  {submitting ? "Saving..." : editingLevelId ? "Save Changes" : "Create"}
                 </button>
               </div>
             </form>

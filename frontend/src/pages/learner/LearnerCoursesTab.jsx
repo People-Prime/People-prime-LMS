@@ -112,7 +112,7 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
       <div className="card" style={{ textAlign: "center", padding: "48px 24px" }}>
         <div className="spinner" style={{ margin: "0 auto 16px" }}></div>
         <p style={{ color: "var(--text-secondary)", fontSize: "14px", margin: 0 }}>
-          {isAdminPreview ? "Loading course catalog..." : "Loading your learning levels..."}
+          {isAdminPreview ? "Loading course catalog..." : "Loading your assigned courses..."}
         </p>
       </div>
     );
@@ -152,6 +152,11 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
     const parentCourse = selectedLevel.course
       ? courses.find((c) => c.id === selectedLevel.course) || null
       : null;
+    const selectedCategoryName =
+      (selectedLevel.name || "").trim() ||
+      parentCourse?.name ||
+      selectedLevel.course_name ||
+      "Training Course";
     const levelModules = modules
       .filter((m) => m.level === selectedLevel.id)
       .sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -175,14 +180,14 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
               onClick={() => setSelectedLevel(null)}
               style={{ padding: "6px 14px", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
-              <span>&larr; Back to Levels</span>
+              <span>&larr; Back to Courses</span>
             </button>
             <div>
               <div style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--accent-secondary)" }}>
-                {parentCourse?.name || selectedLevel.course_name || "Curriculum"} &bull; Tier #{selectedLevel.order}
+                {parentCourse?.name || selectedLevel.course_name || "Training Curriculum"}
               </div>
               <h2 style={{ fontSize: "18px", fontWeight: "700", margin: 0, color: "var(--text-main)" }}>
-                {selectedLevel.name}
+                {selectedCategoryName}
               </h2>
             </div>
           </div>
@@ -191,14 +196,14 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
           </span>
         </div>
 
-        {/* Modules in this Level */}
+        {/* Modules in this Course */}
         {levelModules.length === 0 ? (
           <div className="card" style={{ textAlign: "center", padding: "48px 24px", border: "1px dashed var(--border-color)" }}>
             <h3 style={{ fontSize: "16px", fontWeight: "600", color: "var(--text-main)", marginBottom: "6px" }}>
-              No Modules in {selectedLevel.name} Yet
+              No Modules in {selectedCategoryName} Yet
             </h3>
             <p style={{ color: "var(--text-secondary)", fontSize: "13px", margin: 0 }}>
-              Curriculum modules will appear here once assigned to {selectedLevel.name} by the course administrator.
+              Curriculum modules will appear here once assigned to {selectedCategoryName} by the course administrator.
             </p>
           </div>
         ) : (
@@ -289,7 +294,7 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
   }
 
   // ---------------------------------------------------------------------------
-  // MAIN VIEW: Level Cards Grid (Level 1, Level 2, Level 3...)
+  // MAIN VIEW: Course Cards Grid
   // ---------------------------------------------------------------------------
   return (
     <div>
@@ -326,10 +331,10 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
           </div>
           <div>
             <div style={{ fontWeight: "600", fontSize: "13px", color: "var(--text-main)", marginBottom: "2px" }}>
-              Admin Preview • Level-Based Curriculum
+              Admin Preview • Training Curriculum
             </div>
             <div style={{ fontSize: "12px", color: "var(--text-secondary)", lineHeight: "1.4" }}>
-              Inspect curriculum modules organized into learning levels (Level 1, Level 2, Level 3). Click any level to view its assigned modules and lesson content.
+              Inspect curriculum modules organized by course. Click any course to view its assigned modules and lesson content.
             </div>
           </div>
         </div>
@@ -348,13 +353,15 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
       >
         <div>
           <h2 style={{ fontSize: "18px", fontWeight: "600", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
-            <span>{isAdminPreview ? "Preview Curriculum Levels" : "Course Learning Levels"}</span>
-            <span className="badge badge-purple">{activeLevels.length} Levels</span>
+            <span>{isAdminPreview ? "Preview Courses" : "Assigned Courses"}</span>
+            <span className="badge badge-purple">
+              {activeLevels.length} {activeLevels.length === 1 ? "Course" : "Courses"}
+            </span>
           </h2>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: "4px 0 0 0" }}>
             {isAdminPreview
-              ? "Sequential curriculum tiers configured for the training program"
-              : "Structured curriculum stages for your professional training journey"}
+              ? "Configured courses for the training program"
+              : "Courses assigned to you for your professional training journey"}
           </p>
         </div>
         <button
@@ -363,11 +370,11 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
           onClick={handleRetry}
           style={{ padding: "6px 12px", fontSize: "12px" }}
         >
-          Refresh Levels
+          Refresh Courses
         </button>
       </div>
 
-      {/* Level Cards Grid */}
+      {/* Course Cards Grid */}
       {activeLevels.length === 0 ? (
         <div
           className="card"
@@ -379,10 +386,10 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
           }}
         >
           <h3 style={{ fontSize: "16px", fontWeight: "600", color: "var(--text-main)", margin: "0 0 8px 0" }}>
-            No Learning Levels Available
+            No Courses Available
           </h3>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
-            Course levels will appear here once configured by the administrator.
+            Courses will appear here once assigned by the administrator.
           </p>
         </div>
       ) : (
@@ -394,6 +401,7 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
           }}
         >
           {activeLevels.map((lvl) => {
+            const categoryName = (lvl.name || "").trim() || lvl.course_name || "Training Course";
             const levelMods = modules.filter((m) => m.level === lvl.id);
             const totalModules = levelMods.length;
             const completedCount = levelMods.filter((m) => moduleCompletionMap[m.id]).length;
@@ -424,7 +432,7 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
                 }}
               >
                 <div>
-                  {/* Top Badge: Level Sequence */}
+                  {/* Top Badge: Course / Category Name */}
                   <div
                     style={{
                       display: "flex",
@@ -433,8 +441,8 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
                       marginBottom: "14px",
                     }}
                   >
-                    <span className="badge badge-purple" style={{ fontFamily: "var(--font-mono)", fontSize: "11px" }}>
-                      Tier #{lvl.order}
+                    <span className="badge badge-purple" style={{ fontSize: "11px" }}>
+                      {categoryName}
                     </span>
                     <span
                       className={`badge ${totalModules > 0 ? "badge-success" : "badge-secondary"}`}
@@ -444,7 +452,7 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
                     </span>
                   </div>
 
-                  {/* Level Name */}
+                  {/* Course / Category Name */}
                   <h3
                     style={{
                       fontSize: "18px",
@@ -454,7 +462,7 @@ export default function LearnerCoursesTab({ initialSelectedCourse = null, onClea
                       lineHeight: "1.3",
                     }}
                   >
-                    {lvl.name}
+                    {categoryName}
                   </h3>
 
                   {/* Level Progress Section */}

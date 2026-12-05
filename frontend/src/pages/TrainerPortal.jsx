@@ -37,19 +37,20 @@ export default function TrainerPortal() {
             ? "Assigned Projects & Submissions Oversight"
             : "Trainer Reports & Completion Analytics"}
         </h1>
-        <p className="dashboard-subtitle">
-          {isAdminPreview
+        {(() => {
+          const subtitle = isAdminPreview
             ? "Previewing the Instructor portal interface. This generic view illustrates layout and structure without accessing individual trainer records."
             : activeTab === "overview"
             ? `Welcome back, ${user?.username}. You are authenticated as an LMS Trainer with cohort-scoped access.`
             : activeTab === "courses"
-            ? "Inspect all Administrator-published courses, modules, submodules, and supplementary learning documents in read-only mode."
+            ? null
             : activeTab === "questions"
-            ? "Inspect all assessment questions, answer options, and correct answers associated with Admin-published modules in verified read-only mode."
+            ? null
             : activeTab === "projects"
             ? "Inspect assigned projects, download guidance materials, and evaluate learner submissions."
-            : "Review cohort completion records, module evaluations, and learner performance statistics."}
-        </p>
+            : "Review cohort completion records, module evaluations, and learner performance statistics.";
+          return subtitle ? <p className="dashboard-subtitle">{subtitle}</p> : null;
+        })()}
       </div>
 
       {/* Render active section tab dynamically */}

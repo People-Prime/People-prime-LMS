@@ -92,7 +92,7 @@ export default function LevelDeleteModal({
         {/* Body */}
         <div className="modal-body" style={{ padding: "20px" }}>
           <p style={{ margin: "0 0 14px 0", fontSize: "14px", lineHeight: "1.5", color: "var(--text-main)" }}>
-            Are you sure you want to permanently delete <strong>&quot;{level.name}&quot;</strong> (Tier #{level.order})?
+            Are you sure you want to permanently delete <strong>&quot;{level.name}&quot;</strong>?
           </p>
 
           <div
@@ -118,20 +118,6 @@ export default function LevelDeleteModal({
             <div style={{ marginTop: "8px", fontWeight: "700" }}>
               This action cannot be undone.
             </div>
-          </div>
-
-          <div
-            style={{
-              padding: "12px 14px",
-              backgroundColor: "var(--bg-secondary, #f8fafc)",
-              borderRadius: "6px",
-              border: "1px solid var(--border-color)",
-              fontSize: "12px",
-            }}
-          >
-            <div><strong>Level Name:</strong> {level.name}</div>
-            <div><strong>Tier Sequence:</strong> #{level.order}</div>
-            <div><strong>Modules Affected:</strong> {modulesCount} module(s)</div>
           </div>
         </div>
 
@@ -176,10 +162,10 @@ export default function LevelDeleteModal({
             {submitting ? (
               <>
                 <div className="spinner" style={{ width: "12px", height: "12px" }}></div>
-                Deleting Level &amp; Content...
+                Deleting...
               </>
             ) : (
-              "Permanently Delete Level"
+              "Delete"
             )}
           </button>
         </div>

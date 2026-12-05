@@ -4,12 +4,16 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from core.models import (
+    CandidateType,
     Course,
     CourseLevel,
+    LearnerGroup,
     Module,
     ModuleQuestion,
     PublicationStatus,
     QuestionType,
+    TrainerGroupAssignment,
+    TrainingAssignment,
 )
 
 User = get_user_model()
@@ -69,6 +73,25 @@ class TrainerAssessmentReadOnlyTests(APITestCase):
             name="Published Python Basics",
             order=1,
             status=PublicationStatus.PUBLISHED,
+        )
+
+        # Assign trainer to a group receiving the published course
+        self.cand_type = CandidateType.objects.create(name="Assessment Viewer CT", code="AVCT")
+        self.trainer_group = LearnerGroup.objects.create(
+            name="Assessment Viewer Group",
+            code="AVGRP",
+            candidate_type=self.cand_type,
+        )
+        TrainerGroupAssignment.objects.create(
+            group=self.trainer_group,
+            trainer=self.trainer,
+            is_active=True,
+        )
+        TrainingAssignment.objects.create(
+            course=self.published_course,
+            learner_group=self.trainer_group,
+            assigned_by=self.admin,
+            is_active=True,
         )
 
         # Questions on published module

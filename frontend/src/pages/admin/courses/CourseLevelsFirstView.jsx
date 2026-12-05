@@ -116,7 +116,7 @@ export default function CourseLevelsFirstView({
               }}
               style={{ padding: "6px 12px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
-              <span>&larr; Back to All Levels</span>
+              <span>&larr; Back to All Courses</span>
             </button>
           </div>
 
@@ -126,10 +126,10 @@ export default function CourseLevelsFirstView({
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => onOpenEditLevelModal(selectedLevel)}
-                title="Edit level name, description, and sequence order"
+                title="Edit course name, description, and sequence order"
                 style={{ padding: "6px 12px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "4px" }}
               >
-                ✎ Edit Level
+                ✎ Edit Course
               </button>
             )}
             {onDeleteLevel && (
@@ -137,10 +137,10 @@ export default function CourseLevelsFirstView({
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => onDeleteLevel(selectedLevel)}
-                title="Permanently delete this level and all associated modules, questions, attempts, responses, and records"
+                title="Permanently delete this course and all associated modules, questions, attempts, responses, and records"
                 style={{ padding: "6px 12px", fontSize: "12px", color: "var(--status-error, #ef4444)", borderColor: "var(--status-error, #ef4444)" }}
               >
-                🗑 Delete Level
+                🗑 Delete Course
               </button>
             )}
             <button
@@ -176,7 +176,7 @@ export default function CourseLevelsFirstView({
             <input
               type="text"
               className="form-input"
-              placeholder="Search modules in this level..."
+              placeholder="Search modules in this course..."
               value={moduleSearch}
               onChange={(e) => setModuleSearch(e.target.value)}
               style={{ width: "240px", padding: "8px 12px", fontSize: "13px" }}
@@ -309,9 +309,6 @@ export default function CourseLevelsFirstView({
                             >
                               &uarr;
                             </button>
-                            <span style={{ fontWeight: "600", fontSize: "12px", minWidth: "22px", textAlign: "center" }}>
-                              {m.order}
-                            </span>
                             <button
                               type="button"
                               className="btn btn-secondary"
@@ -418,10 +415,10 @@ export default function CourseLevelsFirstView({
       >
         <div>
           <h2 style={{ fontSize: "20px", fontWeight: "700", margin: "0 0 4px 0", color: "var(--text-main)" }}>
-            Curriculum Levels &amp; Course Navigation
+            Courses &amp; Curriculum
           </h2>
           <p style={{ margin: 0, fontSize: "13px", color: "var(--text-secondary)" }}>
-            Select a learning level to view and manage its modules, or manage repository materials.
+            Select a course to view and manage its modules, or manage repository materials.
           </p>
         </div>
 
@@ -454,7 +451,7 @@ export default function CourseLevelsFirstView({
             onClick={() => onOpenCreateLevelModal && onOpenCreateLevelModal()}
             style={{ padding: "7px 14px", fontSize: "13px", fontWeight: "600" }}
           >
-            + Create Level
+            Create
           </button>
         </div>
       </div>

@@ -9,11 +9,14 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from core.models import (
+    CandidateType,
     Course,
     CourseLevel,
+    LearnerGroup,
     Module,
     Submodule,
     PublicationStatus,
+    TrainerGroupAssignment,
     TrainingCluster,
     TrainingFile,
     TrainingFileMapping,
@@ -213,10 +216,21 @@ class PresentationPreviewSecurityAndFunctionalityTests(TestCase):
         res_anon = self.client.get(url)
         self.assertIn(res_anon.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN])
 
-    def test_trainer_can_preview_published_pptx(self):
-        """Trainer can preview published PPTX inline."""
+    def test_trainer_can_preview_assigned_published_pptx_and_not_unassigned(self):
+        """Assigned trainer can preview published PPTX inline; unassigned trainer is denied (404)."""
         self.client.force_authenticate(user=self.trainer)
         url = f"/api/modules/{self.pub_module.id}/download-material/{self.training_file_pptx.id}/?inline=true"
+
+        # Unassigned trainer -> 404
+        res_unassigned = self.client.get(url)
+        self.assertEqual(res_unassigned.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Assign trainer via LearnerGroup + TrainingAssignment
+        ct = CandidateType.objects.create(name="PPTX CT", code="PPTXCT")
+        grp = LearnerGroup.objects.create(name="PPTX Group", code="PPTXGRP", candidate_type=ct)
+        TrainerGroupAssignment.objects.create(group=grp, trainer=self.trainer, is_active=True)
+        TrainingAssignment.objects.create(course=self.pub_course, learner_group=grp, assigned_by=self.admin, is_active=True)
+
         res = self.client.get(url)
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res["Content-Type"], "application/pdf")

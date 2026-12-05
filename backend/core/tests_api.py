@@ -245,20 +245,25 @@ class CurriculumScopingAndFilePathHardeningTest(APITestCase):
         self.assertEqual(self.client.get(f"/api/courses/{self.course_a_draft.pk}/").status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(self.client.get(f"/api/modules/{self.module_a_draft.pk}/").status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_trainer_can_view_all_published_courses_regardless_of_group(self):
-        """Trainers can view all published courses and curriculum in read-only mode regardless of cohort assignment."""
+    def test_trainer_only_sees_assigned_published_courses_and_not_other_groups(self):
+        """Trainers can view only published courses assigned to their own groups and cannot access unassigned courses."""
         self.client.force_authenticate(user=self.trainer_a)
-        # Published Course B is assigned to Group B only, but Trainer A can still retrieve and view it
-        self.assertEqual(self.client.get(f"/api/courses/{self.course_b.pk}/").status_code, status.HTTP_200_OK)
-        self.assertEqual(self.client.get(f"/api/modules/{self.module_b.pk}/").status_code, status.HTTP_200_OK)
-        self.assertEqual(self.client.get(f"/api/submodules/{self.submod_b.pk}/").status_code, status.HTTP_200_OK)
+        # Published Course A is assigned to Group A (Trainer A's group) -> 200 OK
+        self.assertEqual(self.client.get(f"/api/courses/{self.course_a.pk}/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(f"/api/modules/{self.module_a.pk}/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(f"/api/submodules/{self.submod_a.pk}/").status_code, status.HTTP_200_OK)
 
-        # Appears in trainer's published courses list
+        # Published Course B is assigned to Group B only -> 404 Not Found for Trainer A
+        self.assertEqual(self.client.get(f"/api/courses/{self.course_b.pk}/").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get(f"/api/modules/{self.module_b.pk}/").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get(f"/api/submodules/{self.submod_b.pk}/").status_code, status.HTTP_404_NOT_FOUND)
+
+        # Only Course A appears in Trainer A's courses list
         courses_res = self.client.get("/api/courses/")
         self.assertEqual(courses_res.status_code, status.HTTP_200_OK)
         course_ids = [c["id"] for c in courses_res.data]
         self.assertIn(self.course_a.pk, course_ids)
-        self.assertIn(self.course_b.pk, course_ids)
+        self.assertNotIn(self.course_b.pk, course_ids)
 
     def test_trainer_can_retrieve_published_but_not_draft_curriculum(self):
         """Trainers can retrieve published courses/modules, but cannot retrieve draft curriculum."""

@@ -159,7 +159,12 @@ def _get_active_learner_assignments(user):
 
 
 def _get_active_trainer_assignments(user):
-    """Return active TrainingAssignments applying to *user* (TRAINER)."""
+    """
+    Return active TrainingAssignments applying to *user* (TRAINER):
+    - Assignments explicitly linked to this trainer via `trainer=user`
+    - Legacy/group assignments without an explicit trainer (`trainer__isnull=True`)
+      whose learner_group or candidate_type is actively managed by this trainer
+    """
     trainer_groups = LearnerGroup.objects.filter(
         trainer_assignments__trainer=user,
         trainer_assignments__is_active=True,
@@ -172,9 +177,10 @@ def _get_active_trainer_assignments(user):
     return TrainingAssignment.objects.filter(
         is_active=True,
     ).filter(
-        Q(learner_group__in=trainer_groups) |
-        Q(candidate_type__in=trainer_candidate_types)
-    )
+        Q(trainer=user) |
+        Q(trainer__isnull=True, learner_group__in=trainer_groups) |
+        Q(trainer__isnull=True, candidate_type__in=trainer_candidate_types)
+    ).distinct()
 
 
 def _get_curriculum_targets(assignments):
@@ -217,7 +223,8 @@ def _scope_course_qs(user):
     """
     Return a Course queryset scoped by role and active training assignments.
     - ADMIN: all courses (DRAFT, PUBLISHED, ARCHIVED)
-    - TRAINER: all PUBLISHED courses (can read all admin-published courses regardless of group assignment)
+    - TRAINER: PUBLISHED courses explicitly assigned to the trainer's active groups/candidate types
+      (directly or via assigned levels/modules)
     - LEARNER: PUBLISHED courses directly assigned or containing assigned modules
     """
     role = _get_role(user)
@@ -225,7 +232,13 @@ def _scope_course_qs(user):
         return Course.objects.all()
 
     if role == User.Role.TRAINER:
-        return Course.objects.filter(status=PublicationStatus.PUBLISHED).distinct()
+        assignments = _get_active_trainer_assignments(user)
+        _, _, _, _, all_accessible_course_ids = _get_curriculum_targets(assignments)
+        return Course.objects.filter(
+            status=PublicationStatus.PUBLISHED
+        ).filter(
+            id__in=all_accessible_course_ids
+        ).distinct()
 
     if role == User.Role.LEARNER:
         assignments = _get_active_learner_assignments(user)
@@ -243,8 +256,9 @@ def _scope_level_qs(user):
     """
     Return a CourseLevel queryset scoped by role and active training assignments.
     - ADMIN: all CourseLevels
-    - TRAINER: CourseLevels associated with PUBLISHED courses, or independent CourseLevels
-      (course is None) containing at least one PUBLISHED module
+    - TRAINER: CourseLevels explicitly assigned to the trainer's active groups/candidate types,
+      belonging to directly assigned PUBLISHED courses, or containing directly assigned PUBLISHED modules
+      (without granting sibling or unassigned levels)
     - LEARNER: CourseLevels explicitly assigned, belonging to directly assigned PUBLISHED courses,
       or containing directly assigned PUBLISHED modules (without granting sibling levels)
     """
@@ -253,9 +267,23 @@ def _scope_level_qs(user):
         return CourseLevel.objects.all()
 
     if role == User.Role.TRAINER:
+        assignments = _get_active_trainer_assignments(user)
+        _, assigned_level_ids, assigned_crs_ids, assigned_mod_ids, _ = _get_curriculum_targets(assignments)
+        published_mod_level_ids = set(
+            Module.objects.filter(
+                id__in=assigned_mod_ids,
+                status=PublicationStatus.PUBLISHED,
+            ).filter(
+                Q(course__isnull=True) | Q(course__status=PublicationStatus.PUBLISHED)
+            ).values_list("level_id", flat=True)
+        )
         return CourseLevel.objects.filter(
             Q(course__status=PublicationStatus.PUBLISHED) |
             Q(course__isnull=True, modules__status=PublicationStatus.PUBLISHED)
+        ).filter(
+            Q(course_id__in=assigned_crs_ids) |
+            Q(id__in=assigned_level_ids) |
+            Q(id__in=published_mod_level_ids)
         ).distinct()
 
     if role == User.Role.LEARNER:
@@ -284,7 +312,7 @@ def _scope_module_qs(user):
     """
     Return a Module queryset scoped by role and active training assignments.
     - ADMIN: all modules
-    - TRAINER: all PUBLISHED modules within PUBLISHED courses or independent levels
+    - TRAINER: PUBLISHED modules in courses, levels, or modules explicitly assigned to the trainer
     - LEARNER: PUBLISHED modules in assigned courses, levels, or directly assigned
     """
     role = _get_role(user)
@@ -292,12 +320,18 @@ def _scope_module_qs(user):
         return Module.objects.all()
 
     if role == User.Role.TRAINER:
+        assignments = _get_active_trainer_assignments(user)
+        _, assigned_level_ids, assigned_crs_ids, assigned_mod_ids, _ = _get_curriculum_targets(assignments)
         return Module.objects.filter(
             status=PublicationStatus.PUBLISHED,
         ).filter(
             Q(course__isnull=True) | Q(course__status=PublicationStatus.PUBLISHED)
         ).filter(
             Q(level__course__isnull=True) | Q(level__course__status=PublicationStatus.PUBLISHED)
+        ).filter(
+            Q(course_id__in=assigned_crs_ids) |
+            Q(level_id__in=assigned_level_ids) |
+            Q(id__in=assigned_mod_ids)
         ).distinct()
 
     if role == User.Role.LEARNER:
@@ -322,7 +356,7 @@ def _scope_submodule_qs(user):
     """
     Return a Submodule queryset scoped by role and active training assignments.
     - ADMIN: all submodules
-    - TRAINER: all PUBLISHED submodules within PUBLISHED modules & courses/independent levels
+    - TRAINER: PUBLISHED submodules in courses, levels, or modules explicitly assigned to the trainer
     - LEARNER: PUBLISHED submodules in assigned courses, levels, or modules
     """
     role = _get_role(user)
@@ -330,6 +364,8 @@ def _scope_submodule_qs(user):
         return Submodule.objects.all()
 
     if role == User.Role.TRAINER:
+        assignments = _get_active_trainer_assignments(user)
+        _, assigned_level_ids, assigned_crs_ids, assigned_mod_ids, _ = _get_curriculum_targets(assignments)
         return Submodule.objects.filter(
             status=PublicationStatus.PUBLISHED,
             module__status=PublicationStatus.PUBLISHED,
@@ -337,6 +373,10 @@ def _scope_submodule_qs(user):
             Q(module__course__isnull=True) | Q(module__course__status=PublicationStatus.PUBLISHED)
         ).filter(
             Q(module__level__course__isnull=True) | Q(module__level__course__status=PublicationStatus.PUBLISHED)
+        ).filter(
+            Q(module__course_id__in=assigned_crs_ids) |
+            Q(module__level_id__in=assigned_level_ids) |
+            Q(module_id__in=assigned_mod_ids)
         ).distinct()
 
     if role == User.Role.LEARNER:
@@ -810,17 +850,69 @@ class ModuleViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         self._require_admin()
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        module = serializer.save(created_by=request.user)
-        _log_audit(
-            request,
-            AuditAction.CREATE,
-            "Module",
-            module.pk,
-            {"name": module.name, "course": module.course_id},
-        )
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        with transaction.atomic():
+            data = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+
+            # When order is omitted or empty, authoritatively append the new module
+            # to the end of its target CourseLevel (and Course if linked).
+            raw_order = data.get("order")
+            order_omitted = "order" not in data or raw_order in (None, "")
+
+            if order_omitted:
+                target_level_id = None
+                if data.get("level") not in (None, ""):
+                    try:
+                        target_level_id = int(data.get("level"))
+                    except (TypeError, ValueError):
+                        target_level_id = None
+
+                effective_course_id = None
+                course_valid = True
+                if data.get("course") not in (None, ""):
+                    try:
+                        effective_course_id = int(data.get("course"))
+                    except (TypeError, ValueError):
+                        course_valid = False
+
+                if target_level_id is not None and course_valid:
+                    if effective_course_id is not None:
+                        Course.objects.select_for_update(of=("self",)).order_by().filter(pk=effective_course_id).first()
+                    target_level = CourseLevel.objects.select_for_update(of=("self",)).order_by().filter(pk=target_level_id).first()
+
+                    if target_level is not None:
+                        max_level_order = (
+                            Module.objects.filter(level_id=target_level.pk)
+                            .aggregate(max_order=Max("order"))["max_order"]
+                            or 0
+                        )
+                        next_order = max_level_order + 1
+
+                        if effective_course_id is not None:
+                            course_collision = Module.objects.filter(
+                                course_id=effective_course_id,
+                                order=next_order,
+                            ).exists()
+                            if course_collision:
+                                max_course_order = (
+                                    Module.objects.filter(course_id=effective_course_id)
+                                    .aggregate(max_order=Max("order"))["max_order"]
+                                    or 0
+                                )
+                                next_order = max(next_order, max_course_order + 1)
+
+                        data["order"] = next_order
+
+            serializer = self.get_serializer(data=data)
+            serializer.is_valid(raise_exception=True)
+            module = serializer.save(created_by=request.user)
+            _log_audit(
+                request,
+                AuditAction.CREATE,
+                "Module",
+                module.pk,
+                {"name": module.name, "course": module.course_id, "level": module.level_id, "order": module.order},
+            )
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
         self._require_admin()
@@ -1004,10 +1096,15 @@ class ModuleViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="total-count")
     def total_count(self, request):
         """
-        Return the dynamic, LMS-wide total count of modules present in the database.
-        Accessible to all authenticated users (Admin, Trainer, Learner) for consistent dashboard display.
+        Return the dynamic total count of modules accessible to the authenticated user:
+        - ADMIN: LMS-wide total count of modules.
+        - TRAINER / LEARNER: Scoped to modules explicitly assigned to the user.
         """
-        total = Module.objects.count()
+        role = _get_role(request.user)
+        if role == User.Role.ADMIN:
+            total = Module.objects.count()
+        else:
+            total = _scope_module_qs(request.user).count()
         return Response({"total_modules": total})
 
     @action(detail=False, methods=["post"], url_path="insert")
@@ -1714,7 +1811,11 @@ class SubmoduleViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return _scope_submodule_qs(self.request.user)
+        qs = _scope_submodule_qs(self.request.user)
+        module_id = self.request.query_params.get("module")
+        if module_id:
+            qs = qs.filter(module_id=module_id)
+        return qs
 
     def _require_admin(self):
         if _get_role(self.request.user) != User.Role.ADMIN:
@@ -2807,19 +2908,7 @@ class TrainingAssignmentViewSet(viewsets.ModelViewSet):
         if role == User.Role.ADMIN:
             qs = TrainingAssignment.objects.all()
         elif role == User.Role.TRAINER:
-            trainer_groups = LearnerGroup.objects.filter(
-                trainer_assignments__trainer=self.request.user,
-                trainer_assignments__is_active=True,
-                is_active=True,
-            )
-            trainer_candidate_types = CandidateType.objects.filter(
-                learner_groups__in=trainer_groups,
-                is_active=True,
-            )
-            qs = TrainingAssignment.objects.filter(is_active=True).filter(
-                Q(learner_group__in=trainer_groups) |
-                Q(candidate_type__in=trainer_candidate_types)
-            ).distinct()
+            qs = _get_active_trainer_assignments(self.request.user)
         elif role == User.Role.LEARNER:
             learner_groups = LearnerGroup.objects.filter(
                 memberships__learner=self.request.user,
@@ -2841,6 +2930,9 @@ class TrainingAssignmentViewSet(viewsets.ModelViewSet):
         course_id = self.request.query_params.get("course")
         if course_id:
             qs = qs.filter(course_id=course_id)
+        level_id = self.request.query_params.get("level")
+        if level_id:
+            qs = qs.filter(level_id=level_id)
         group_id = self.request.query_params.get("learner_group")
         if group_id:
             qs = qs.filter(learner_group_id=group_id)
@@ -2853,7 +2945,19 @@ class TrainingAssignmentViewSet(viewsets.ModelViewSet):
         learner_id = self.request.query_params.get("learner")
         if learner_id:
             qs = qs.filter(learner_id=learner_id)
-        return qs
+        trainer_id = self.request.query_params.get("trainer")
+        if trainer_id:
+            qs = qs.filter(trainer_id=trainer_id)
+        return qs.select_related(
+            "course",
+            "level",
+            "module",
+            "learner_group",
+            "candidate_type",
+            "learner",
+            "trainer",
+            "assigned_by",
+        ).prefetch_related("learner_group__trainer_assignments__trainer")
 
     def create(self, request, *args, **kwargs):
         self._require_admin()
@@ -2868,10 +2972,12 @@ class TrainingAssignmentViewSet(viewsets.ModelViewSet):
             instance.pk,
             {
                 "course": instance.course_id,
+                "level": instance.level_id,
                 "module": instance.module_id,
                 "learner_group": instance.learner_group_id,
                 "candidate_type": instance.candidate_type_id,
                 "learner": instance.learner_id,
+                "trainer": instance.trainer_id,
             },
         )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -2890,10 +2996,12 @@ class TrainingAssignmentViewSet(viewsets.ModelViewSet):
             instance.pk,
             {
                 "course": instance.course_id,
+                "level": instance.level_id,
                 "module": instance.module_id,
                 "learner_group": instance.learner_group_id,
                 "candidate_type": instance.candidate_type_id,
                 "learner": instance.learner_id,
+                "trainer": instance.trainer_id,
                 "is_active": instance.is_active,
             },
         )
@@ -3083,7 +3191,11 @@ class ModuleQuestionResponseViewSet(viewsets.ModelViewSet):
                 group_memberships__is_active=True,
                 role=User.Role.LEARNER,
             )
-            qs = ModuleQuestionResponse.objects.filter(learner__in=assigned_learners)
+            accessible_modules = _scope_module_qs(user)
+            qs = ModuleQuestionResponse.objects.filter(
+                learner__in=assigned_learners,
+                question__module__in=accessible_modules,
+            )
         elif role == User.Role.LEARNER:
             qs = ModuleQuestionResponse.objects.filter(learner=user)
         else:
@@ -3397,6 +3509,22 @@ class ModuleQuestionResponseViewSet(viewsets.ModelViewSet):
                     target_learner = User.objects.get(pk=learner_id, role=User.Role.LEARNER)
                 except User.DoesNotExist:
                     return Response({"error": "Learner not found."}, status=status.HTTP_404_NOT_FOUND)
+                if role == User.Role.TRAINER:
+                    trainer_groups = LearnerGroup.objects.filter(
+                        trainer_assignments__trainer=user,
+                        trainer_assignments__is_active=True,
+                        is_active=True,
+                    )
+                    is_member = GroupMembership.objects.filter(
+                        group__in=trainer_groups,
+                        learner=target_learner,
+                        is_active=True,
+                    ).exists()
+                    if not is_member:
+                        return Response(
+                            {"error": "You are not authorized to view retake eligibility for this learner."},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
 
         try:
             module = Module.objects.get(pk=module_id)
@@ -3406,6 +3534,9 @@ class ModuleQuestionResponseViewSet(viewsets.ModelViewSet):
         if role == User.Role.LEARNER:
             if not _scope_module_qs(user).filter(pk=module.pk).exists():
                 return Response({"error": "Module not found or not assigned."}, status=status.HTTP_404_NOT_FOUND)
+        elif role == User.Role.TRAINER:
+            if not _scope_module_qs(user).filter(pk=module.pk).exists():
+                return Response({"error": "Module not found or not within your assigned scope."}, status=status.HTTP_404_NOT_FOUND)
 
         active_questions_count = ModuleQuestion.objects.filter(module=module, is_active=True).count()
         published_submodules = list(Submodule.objects.filter(module=module, status=PublicationStatus.PUBLISHED).order_by("order"))
@@ -3947,6 +4078,13 @@ class TrainerLearnerOverviewViewSet(viewsets.ViewSet):
         else:
             trainer_groups = LearnerGroup.objects.filter(is_active=True)
 
+        # Scope modules to trainer's own assigned curriculum when requester is a TRAINER
+        trainer_allowed_module_ids = (
+            set(_scope_module_qs(request.user).values_list("id", flat=True))
+            if role == User.Role.TRAINER
+            else None
+        )
+
         results = []
         for learner in learners_qs:
             # Assigned groups names
@@ -3956,6 +4094,8 @@ class TrainerLearnerOverviewViewSet(viewsets.ViewSet):
             ).values_list("name", flat=True)
 
             assigned_modules = _get_distinct_assigned_modules_for_learner(learner)
+            if trainer_allowed_module_ids is not None:
+                assigned_modules = assigned_modules.filter(id__in=trainer_allowed_module_ids)
             tot, comp, pend, pct, _ = _calculate_learner_progress_metrics(learner, assigned_modules)
 
             # Build representation matching LearnerProgressOverviewSerializer
@@ -4008,6 +4148,9 @@ class TrainerLearnerOverviewViewSet(viewsets.ViewSet):
         )
 
         assigned_modules = _get_distinct_assigned_modules_for_learner(learner)
+        if role == User.Role.TRAINER:
+            trainer_allowed_module_ids = set(_scope_module_qs(request.user).values_list("id", flat=True))
+            assigned_modules = assigned_modules.filter(id__in=trainer_allowed_module_ids)
         tot, comp, pend, pct, module_details = _calculate_learner_progress_metrics(learner, assigned_modules)
 
         learner_name = learner.get_full_name().strip() or learner.username

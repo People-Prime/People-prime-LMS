@@ -68,10 +68,15 @@ export default function LearnerReaderPage() {
               data = await apiClient(`/courses/${mod.course}/`).catch(() => null);
             }
             if (!data) {
+              const resolvedCourseName =
+                (mod.level_name || "").trim() ||
+                (mod.course_name || "").trim() ||
+                (mod.name || "").trim() ||
+                "Training Course";
               data = {
                 id: mod.course || null,
-                name: mod.course_name || mod.level_name || mod.name || "Independent Level Curriculum",
-                title: mod.course_name || mod.level_name || mod.name || "Independent Level Curriculum",
+                name: resolvedCourseName,
+                title: resolvedCourseName,
                 status: mod.status || "PUBLISHED",
                 level_id: mod.level || null,
               };

@@ -68,17 +68,18 @@ export default function TrainerCoursesTab() {
     );
   }, [modules, publishedCourseIds]);
 
-  // Active levels: independent levels with published modules, or levels under published courses
+  // Active courses/categories scoped to this trainer by backend
   const activeLevels = useMemo(() => {
     return courseLevels
       .filter((lvl) => {
+        if (!isAdminPreview) return true;
         if (lvl.course) {
           return publishedCourseIds.has(lvl.course);
         }
         return publishedModules.some((m) => m.level === lvl.id);
       })
       .sort((a, b) => (a.order || 0) - (b.order || 0));
-  }, [courseLevels, publishedCourseIds, publishedModules]);
+  }, [courseLevels, isAdminPreview, publishedCourseIds, publishedModules]);
 
   const handleOpenModule = (courseId, moduleId) => {
     const query = courseId
@@ -141,12 +142,9 @@ export default function TrainerCoursesTab() {
               onClick={() => setSelectedLevel(null)}
               style={{ padding: "6px 14px", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
-              <span>&larr; Back to Levels</span>
+              <span>&larr; Back to Courses</span>
             </button>
             <div>
-              <div style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--accent-secondary)" }}>
-                {parentCourse?.name || selectedLevel.course_name || "Independent Curriculum"} &bull; Tier #{selectedLevel.order}
-              </div>
               <h2 style={{ fontSize: "18px", fontWeight: "700", margin: 0, color: "var(--text-main)" }}>
                 {selectedLevel.name}
               </h2>
@@ -203,14 +201,13 @@ export default function TrainerCoursesTab() {
                     paddingTop: "12px",
                     borderTop: "1px solid var(--border-color)",
                     display: "flex",
-                    justifyContent: "space-between",
+                    justifyContent: "flex-end",
                     alignItems: "center",
                     fontSize: "12px",
                   }}
                 >
-                  <span style={{ color: "var(--text-muted)" }}>Module #{mod.order || mod.id}</span>
                   <span style={{ color: "var(--accent-secondary)", fontWeight: "600" }}>
-                    View Content (Read-Only) &rarr;
+                    View Content &rarr;
                   </span>
                 </div>
               </div>
@@ -265,11 +262,8 @@ export default function TrainerCoursesTab() {
             </svg>
           </div>
           <div>
-            <div style={{ fontWeight: "600", fontSize: "14px", color: "var(--text-main)", marginBottom: "2px" }}>
-              Published LMS Curriculum Catalogue
-            </div>
-            <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              Instructors have complete read-only visibility into course levels, modules, lessons, and training materials.
+            <div style={{ fontWeight: "600", fontSize: "14px", color: "var(--text-main)" }}>
+              Assigned Training Courses
             </div>
           </div>
         </div>
@@ -280,7 +274,7 @@ export default function TrainerCoursesTab() {
           onClick={fetchCatalog}
           style={{ padding: "6px 14px", fontSize: "13px" }}
         >
-          Refresh Catalogue
+          Refresh Courses
         </button>
       </div>
 
@@ -297,16 +291,16 @@ export default function TrainerCoursesTab() {
       >
         <div>
           <h2 style={{ fontSize: "18px", fontWeight: "600", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
-            <span>Curriculum Learning Levels</span>
-            <span className="badge badge-purple">{activeLevels.length} Levels</span>
+            <span>Assigned Courses</span>
+            <span className="badge badge-purple">{activeLevels.length} {activeLevels.length === 1 ? "Course" : "Courses"}</span>
           </h2>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: "4px 0 0 0" }}>
-            Sequential curriculum tiers configured for the training program
+            Training courses currently assigned to your cohorts
           </p>
         </div>
       </div>
 
-      {/* Level Cards Grid */}
+      {/* Course Cards Grid */}
       {activeLevels.length === 0 ? (
         <div
           className="card"
@@ -318,10 +312,10 @@ export default function TrainerCoursesTab() {
           }}
         >
           <h3 style={{ fontSize: "16px", fontWeight: "600", color: "var(--text-main)", margin: "0 0 8px 0" }}>
-            No Learning Levels Available
+            No Training Courses Assigned
           </h3>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
-            Course levels will appear here once configured by the administrator.
+            Courses assigned to your cohorts by an administrator will appear here.
           </p>
         </div>
       ) : (
@@ -360,18 +354,14 @@ export default function TrainerCoursesTab() {
                 }}
               >
                 <div>
-                  {/* Top Badge: Level Sequence */}
                   <div
                     style={{
                       display: "flex",
-                      justifyContent: "space-between",
+                      justifyContent: "flex-end",
                       alignItems: "center",
                       marginBottom: "14px",
                     }}
                   >
-                    <span className="badge badge-purple" style={{ fontFamily: "var(--font-mono)", fontSize: "11px" }}>
-                      Tier #{lvl.order}
-                    </span>
                     <span
                       className={`badge ${assignedCount > 0 ? "badge-success" : "badge-secondary"}`}
                       style={{ fontSize: "11px" }}
@@ -411,7 +401,7 @@ export default function TrainerCoursesTab() {
                     {assignedCount > 0 ? `${assignedCount} Learning Modules` : "0 Modules Configured"}
                   </span>
                   <span style={{ color: "var(--accent-secondary)", fontWeight: "600", display: "flex", alignItems: "center", gap: "4px" }}>
-                    View Modules (Read-Only) &rarr;
+                    View Modules &rarr;
                   </span>
                 </div>
               </div>
