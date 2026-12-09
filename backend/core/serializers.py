@@ -365,11 +365,28 @@ class CandidateTypeSerializer(serializers.ModelSerializer):
 class LearnerGroupSerializer(serializers.ModelSerializer):
     """
     Serializer for LearnerGroup cohorts.
+    Supports optional candidate_type and optional atomic synchronization of
+    learner_ids and trainer_ids during group edits.
     """
     code = serializers.CharField(max_length=50, required=False, allow_blank=True)
-    candidate_type_name = serializers.ReadOnlyField(source="candidate_type.name")
+    candidate_type = serializers.PrimaryKeyRelatedField(
+        queryset=CandidateType.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    candidate_type_name = serializers.SerializerMethodField()
     learners_count = serializers.IntegerField(source="learners.count", read_only=True)
     trainers_count = serializers.IntegerField(source="trainers.count", read_only=True)
+    learner_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        write_only=True,
+    )
+    trainer_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        write_only=True,
+    )
 
     class Meta:
         model = LearnerGroup
@@ -383,6 +400,8 @@ class LearnerGroupSerializer(serializers.ModelSerializer):
             "is_active",
             "learners_count",
             "trainers_count",
+            "learner_ids",
+            "trainer_ids",
             "created_at",
             "updated_at",
         ]
@@ -394,6 +413,43 @@ class LearnerGroupSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_candidate_type_name(self, obj):
+        return obj.candidate_type.name if obj.candidate_type_id and obj.candidate_type else None
+
+    def validate_learner_ids(self, value):
+        unique_ids = list(dict.fromkeys(value))
+        if not unique_ids:
+            return []
+        users_by_id = {u.id: u for u in User.objects.filter(id__in=unique_ids)}
+        for uid in unique_ids:
+            u = users_by_id.get(uid)
+            if not u:
+                raise serializers.ValidationError(f"Learner user with ID {uid} does not exist.")
+            if u.role != User.Role.LEARNER:
+                raise serializers.ValidationError(
+                    f"Only users with the LEARNER role can be assigned as learners. User '{u.username}' has role '{u.role}'."
+                )
+            if not u.is_active:
+                raise serializers.ValidationError(f"Cannot assign inactive learner '{u.username}'.")
+        return unique_ids
+
+    def validate_trainer_ids(self, value):
+        unique_ids = list(dict.fromkeys(value))
+        if not unique_ids:
+            return []
+        users_by_id = {u.id: u for u in User.objects.filter(id__in=unique_ids)}
+        for uid in unique_ids:
+            u = users_by_id.get(uid)
+            if not u:
+                raise serializers.ValidationError(f"Trainer user with ID {uid} does not exist.")
+            if u.role not in (User.Role.TRAINER, User.Role.ADMIN):
+                raise serializers.ValidationError(
+                    f"Only users with TRAINER or ADMIN roles can be assigned to manage groups. User '{u.username}' has role '{u.role}'."
+                )
+            if not u.is_active:
+                raise serializers.ValidationError(f"Cannot assign inactive trainer '{u.username}'.")
+        return unique_ids
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -411,6 +467,58 @@ class LearnerGroupSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"code": ["learner group with this code already exists."]})
             attrs["code"] = code
         return attrs
+
+    def create(self, validated_data):
+        learner_ids = validated_data.pop("learner_ids", None)
+        trainer_ids = validated_data.pop("trainer_ids", None)
+        instance = super().create(validated_data)
+        self._sync_memberships(instance, learner_ids)
+        self._sync_trainers(instance, trainer_ids)
+        return instance
+
+    def update(self, instance, validated_data):
+        learner_ids = validated_data.pop("learner_ids", None)
+        trainer_ids = validated_data.pop("trainer_ids", None)
+        instance = super().update(instance, validated_data)
+        self._sync_memberships(instance, learner_ids)
+        self._sync_trainers(instance, trainer_ids)
+        return instance
+
+    @staticmethod
+    def _sync_memberships(group, learner_ids):
+        if learner_ids is None:
+            return
+        target_set = set(learner_ids)
+        GroupMembership.objects.filter(group=group).exclude(learner_id__in=target_set).delete()
+        existing = {
+            m.learner_id: m
+            for m in GroupMembership.objects.filter(group=group, learner_id__in=target_set)
+        }
+        for uid in learner_ids:
+            if uid in existing:
+                if not existing[uid].is_active:
+                    existing[uid].is_active = True
+                    existing[uid].save(update_fields=["is_active"])
+            else:
+                GroupMembership.objects.create(group=group, learner_id=uid, is_active=True)
+
+    @staticmethod
+    def _sync_trainers(group, trainer_ids):
+        if trainer_ids is None:
+            return
+        target_set = set(trainer_ids)
+        TrainerGroupAssignment.objects.filter(group=group).exclude(trainer_id__in=target_set).delete()
+        existing = {
+            a.trainer_id: a
+            for a in TrainerGroupAssignment.objects.filter(group=group, trainer_id__in=target_set)
+        }
+        for uid in trainer_ids:
+            if uid in existing:
+                if not existing[uid].is_active:
+                    existing[uid].is_active = True
+                    existing[uid].save(update_fields=["is_active"])
+            else:
+                TrainerGroupAssignment.objects.create(group=group, trainer_id=uid, is_active=True)
 
 
 class GroupMembershipSerializer(serializers.ModelSerializer):

@@ -185,7 +185,7 @@ export default function MaterialRepositoryView({
   const handlePreviewFile = (file) => {
     const fileType = (file.file_type || "").toUpperCase();
     const downloadUrl = getTrainingFileDownloadUrl(file.id);
-    const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(fileType);
+    const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PPT", "PPTX", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(fileType);
 
     if (isDirectPreviewable) {
       setPreviewingFile({
@@ -1143,7 +1143,7 @@ export default function MaterialRepositoryView({
                                   </svg>
                                 ),
                                 onClick: () => handlePreviewFile(f),
-                                title: ["PDF", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes((f.file_type || "").toUpperCase())
+                                title: ["PDF", "DOCX", "DOC", "PPT", "PPTX", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes((f.file_type || "").toUpperCase())
                                   ? "Preview file directly"
                                   : "Preview unavailable for this format",
                               },

@@ -2,16 +2,6 @@ import { useState, useEffect, useRef } from "react";
 import { apiClient, getTrainingFileDownloadUrl } from "../../../services/api";
 import SecurePdfViewer from "../../../components/common/SecurePdfViewer";
 
-const CATEGORY_OPTIONS = [
-  { value: "PRIMARY_INSTRUCTIONAL", label: "Primary Instructional" },
-  { value: "SUPPLEMENTARY_REFERENCE", label: "Supplementary Reference" },
-  { value: "DOWNLOADABLE_PDF", label: "Downloadable PDF" },
-  { value: "IMAGE_INFOGRAPHIC", label: "Image / Infographic" },
-  { value: "ASSESSMENT_RUBRIC", label: "Assessment / Rubric" },
-  { value: "PRACTICAL_EXERCISE", label: "Practical Exercise" },
-  { value: "UNCLASSIFIED", label: "Unclassified" },
-];
-
 export default function MaterialMappingModal({
   show,
   onClose,
@@ -72,18 +62,15 @@ export default function MaterialMappingModal({
 
   const activeFileType = (activeFile?.file_type || (fileToUpload?.name ? fileToUpload.name.split(".").pop() : "") || "").toUpperCase();
   const activeFileDownloadUrl = activeFile?.id ? getTrainingFileDownloadUrl(activeFile.id) : null;
-  const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(activeFileType);
+  const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PPT", "PPTX", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(activeFileType);
   const activePreviewUrl = isDirectPreviewable && activeFileDownloadUrl
-    ? (["PDF", "DOCX", "DOC"].includes(activeFileType)
-        ? `${activeFileDownloadUrl}#toolbar=0&navpanes=0&scrollbar=1`
-        : activeFileDownloadUrl)
+    ? (["PDF", "DOCX", "DOC", "PPT", "PPTX"].includes(activeFileType)
+      ? `${activeFileDownloadUrl}#toolbar=0&navpanes=0&scrollbar=1`
+      : activeFileDownloadUrl)
     : null;
 
   // Filter modules to current cluster if cluster has an associated course, or show all
   const filteredModules = modules;
-  const filteredSubmodules = moduleId
-    ? submodules.filter((s) => s.module === parseInt(moduleId, 10))
-    : submodules;
 
   const formatFileSize = (bytes) => {
     if (!bytes || bytes === 0) return "0 B";
@@ -201,8 +188,7 @@ export default function MaterialMappingModal({
         // If file was successfully uploaded but mapping failed
         if (sourceMode === "upload") {
           setError(
-            `File was saved to the repository (ID: ${targetFileId}), but attaching it to the curriculum failed: ${
-              mapErr.message || "Invalid mapping."
+            `File was saved to the repository (ID: ${targetFileId}), but attaching it to the curriculum failed: ${mapErr.message || "Invalid mapping."
             }. You can retry attaching now without re-uploading.`
           );
         } else {
@@ -511,40 +497,6 @@ export default function MaterialMappingModal({
                   </select>
                 </div>
 
-                {/* Target Submodule / Lesson */}
-                <div className="form-group">
-                  <label className="form-label">Specific Lesson (Submodule)</label>
-                  <select
-                    className="form-input"
-                    value={submoduleId}
-                    onChange={(e) => setSubmoduleId(e.target.value)}
-                    disabled={!moduleId}
-                  >
-                    <option value="">-- Attach to entire module --</option>
-                    {filteredSubmodules.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        Lesson #{s.order}: {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Category */}
-                <div className="form-group">
-                  <label className="form-label">Instructional Category</label>
-                  <select
-                    className="form-input"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                  >
-                    {CATEGORY_OPTIONS.map((cat) => (
-                      <option key={cat.value} value={cat.value}>
-                        {cat.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 {/* Mapping Notes */}
                 <div className="form-group">
                   <label className="form-label">Mapping Notes / Usage Guidance</label>
@@ -588,8 +540,8 @@ export default function MaterialMappingModal({
                       ? "Uploading to Library..."
                       : "Attaching Material..."
                     : sourceMode === "upload"
-                    ? "Upload & Attach Material"
-                    : "Confirm & Attach Material"}
+                      ? "Upload & Attach Material"
+                      : "Confirm & Attach Material"}
                 </button>
               </div>
             </form>

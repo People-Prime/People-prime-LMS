@@ -549,9 +549,9 @@ export default function AdminOverviewTab() {
         {/* Row 2, Card 4: Total Modules */}
         <div className="stat-card">
           <div className="stat-header">Total Modules</div>
-          <div className="stat-value">{totalModules}</div>
+          <div className="stat-value">{effectiveTotalModules}</div>
           <div className="stat-footer">
-            {publishedCourses} Published &bull; {draftCourses} Draft &bull; {totalModules} Modules
+            {publishedModulesCount} Published &bull; {draftModulesCount} Draft &bull; {effectiveTotalModules} Modules
           </div>
         </div>
       </div>

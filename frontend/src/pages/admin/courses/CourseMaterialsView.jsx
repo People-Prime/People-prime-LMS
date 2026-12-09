@@ -70,7 +70,7 @@ export default function CourseMaterialsView({
     const fileId = mapping.training_file_id || mapping.file_id || mapping.training_file;
     const fileName = mapping.filename || mapping.training_file_detail?.filename || `File #${fileId}`;
     const downloadUrl = getTrainingFileDownloadUrl(fileId);
-    const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(fileType);
+    const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PPT", "PPTX", "PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(fileType);
 
     if (isDirectPreviewable) {
       setPreviewingFile({
@@ -708,7 +708,7 @@ function renderMaterialRow(
   const fileType = (m.file_type || m.training_file_detail?.file_type || "FILE").toUpperCase();
   const categoryBadge = CATEGORY_COLORS[m.category] || "badge-secondary";
   const categoryLabel = CATEGORY_LABELS[m.category] || m.category;
-  const isDirectPreviewable = ["PDF", "PNG", "JPG", "JPEG", "WEBP", "SVG"].includes(fileType);
+  const isDirectPreviewable = ["PDF", "DOCX", "DOC", "PPT", "PPTX", "PNG", "JPG", "JPEG", "WEBP", "SVG"].includes(fileType);
 
   return (
     <div

@@ -2656,33 +2656,39 @@ class LearnerGroupViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         self._require_admin()
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        instance = serializer.save()
-        _log_audit(
-            request,
-            AuditAction.CREATE,
-            "LearnerGroup",
-            instance.pk,
-            {"name": instance.name, "code": instance.code, "candidate_type": instance.candidate_type_id},
-        )
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        with transaction.atomic():
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            _log_audit(
+                request,
+                AuditAction.CREATE,
+                "LearnerGroup",
+                instance.pk,
+                {"name": instance.name, "code": instance.code, "candidate_type": instance.candidate_type_id},
+            )
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
         self._require_admin()
         partial = kwargs.pop("partial", False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        instance = serializer.save()
-        _log_audit(
-            request,
-            AuditAction.UPDATE,
-            "LearnerGroup",
-            instance.pk,
-            {"name": instance.name, "code": instance.code},
-        )
-        return Response(serializer.data)
+        with transaction.atomic():
+            instance = self.get_object()
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            _log_audit(
+                request,
+                AuditAction.UPDATE,
+                "LearnerGroup",
+                instance.pk,
+                {
+                    "name": instance.name,
+                    "code": instance.code,
+                    "candidate_type": instance.candidate_type_id,
+                },
+            )
+            return Response(serializer.data)
 
     def partial_update(self, request, *args, **kwargs):
         kwargs["partial"] = True

@@ -81,30 +81,18 @@ export default function FileViewerPage() {
   const ext = (fileName.split(".").pop() || "").toUpperCase();
   const isImage = ["PNG", "JPG", "JPEG", "WEBP", "GIF"].includes(ext);
   const isDocx = ["DOCX", "DOC"].includes(ext);
+  const isPpt = ["PPT", "PPTX"].includes(ext);
   const isPdf = ext === "PDF";
-  const isSupportedPreview = isPdf || isDocx || isImage;
+  const isSupportedPreview = isPdf || isDocx || isPpt || isImage;
 
-  // For Project resources/submissions or training files that require server-side DOCX preview conversion,
+  // For Project resources/submissions or training files that require server-side DOCX/PPT preview conversion,
   // append ?preview=true if not already present
   const previewUrl = (() => {
     if (!rawPreviewUrl) return "";
-    if (isDocx && !rawPreviewUrl.includes("preview=")) {
+    if ((isDocx || isPpt) && !rawPreviewUrl.includes("preview=")) {
       return rawPreviewUrl.includes("?") ? `${rawPreviewUrl}&preview=true` : `${rawPreviewUrl}?preview=true`;
     }
     return rawPreviewUrl;
-  })();
-
-  // Original download URL without preview flag for direct file download
-  const downloadUrl = (() => {
-    if (!rawPreviewUrl) return "";
-    // Remove preview=true if present
-    try {
-      const parsed = new URL(rawPreviewUrl, window.location.origin);
-      parsed.searchParams.delete("preview");
-      return parsed.pathname + (parsed.search ? parsed.search : "");
-    } catch {
-      return rawPreviewUrl.replace(/[?&]preview=true/g, "").replace(/\?$/, "");
-    }
   })();
 
   const handleClose = () => {
@@ -180,28 +168,6 @@ export default function FileViewerPage() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          {downloadUrl && (
-            <a
-              href={downloadUrl}
-              download={fileName}
-              className="btn btn-secondary"
-              style={{
-                padding: "5px 12px",
-                fontSize: "12px",
-                backgroundColor: "#f1f5f9",
-                color: "#1e293b",
-                borderColor: "#cbd5e1",
-                fontWeight: "500",
-                textDecoration: "none",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-              }}
-              title="Download original document file"
-            >
-              <span>⬇</span> Download
-            </a>
-          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -263,26 +229,8 @@ export default function FileViewerPage() {
               Preview is not available for this file type
             </h3>
             <p style={{ margin: "0 0 20px 0", fontSize: "14px", color: "#64748b", maxWidth: "440px", lineHeight: "1.5" }}>
-              Direct inline preview is not supported for <strong>{ext || "this format"}</strong> documents. You can download the original file to view it on your device.
+              Direct inline preview is not supported for <strong>{ext || "this format"}</strong> documents.
             </p>
-            {downloadUrl && (
-              <a
-                href={downloadUrl}
-                download={fileName}
-                className="btn btn-primary"
-                style={{
-                  padding: "8px 18px",
-                  fontSize: "13px",
-                  fontWeight: "600",
-                  textDecoration: "none",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                <span>⬇</span> Download {ext ? `${ext} File` : "File"}
-              </a>
-            )}
           </div>
         ) : isImage ? (
           <div

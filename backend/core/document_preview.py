@@ -473,9 +473,10 @@ def convert_pptx_via_python_pptx(pptx_path, output_pdf_path):
             )
 
             # Extract slide elements
+            title_shape = slide.shapes.title
             title_text = ""
-            if slide.shapes.title and slide.shapes.title.text:
-                title_text = slide.shapes.title.text.strip()
+            if title_shape and getattr(title_shape, "has_text_frame", False) and title_shape.text:
+                title_text = title_shape.text.strip()
                 page.insert_text(
                     pymupdf.Point(28, 28),
                     title_text[:85] + ("..." if len(title_text) > 85 else ""),
@@ -489,8 +490,9 @@ def convert_pptx_via_python_pptx(pptx_path, output_pdf_path):
             content_width = page_width - (left_margin * 2)
 
             for shape in slide.shapes:
-                # Skip title as it's already rendered in the top header
-                if shape == slide.shapes.title:
+                # Skip text title as it's already rendered in the top header;
+                # do not skip if the title placeholder holds a picture instead of text.
+                if shape == title_shape and getattr(shape, "has_text_frame", False):
                     continue
 
                 # 1. Text boxes / Shapes with text

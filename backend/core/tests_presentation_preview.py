@@ -167,6 +167,62 @@ class PresentationPreviewSecurityAndFunctionalityTests(TestCase):
             if os.path.exists(temp_pdf.name):
                 os.remove(temp_pdf.name)
 
+    def test_python_pptx_converter_handles_picture_in_title_placeholder(self):
+        """Pure-Python converter does not crash when a Title placeholder contains a picture (PlaceholderPicture)."""
+        import io
+        import tempfile
+        from PIL import Image
+        from pptx import Presentation
+        from pptx.shapes.placeholder import PlaceholderPicture
+
+        prs = Presentation()
+        # Slide 1: Normal text title
+        slide1 = prs.slides.add_slide(prs.slide_layouts[0])
+        slide1.shapes.title.text = "Normal Text Title"
+
+        # Slide 2: Title placeholder replaced with a PlaceholderPicture (no .text attribute)
+        slide2 = prs.slides.add_slide(prs.slide_layouts[0])
+        img_buf = io.BytesIO()
+        Image.new("RGB", (80, 40), color=(30, 100, 200)).save(img_buf, format="PNG")
+        img_buf.seek(0)
+        # Convert title placeholder XML into a picture placeholder or insert picture into a picture layout
+        # Use layout 8 (Picture with Caption) or patch title shape's class/insert_picture where supported
+        pic_layout = prs.slide_layouts[8] if len(prs.slide_layouts) > 8 else prs.slide_layouts[0]
+        slide3 = prs.slides.add_slide(pic_layout)
+        # Simulate a PlaceholderPicture occupying slide.shapes.title by inserting a picture into a picture placeholder
+        # Remove existing text title placeholder so pic becomes the sole idx="0" title placeholder
+        if slide3.shapes.title is not None:
+            sp = slide3.shapes.title._element
+            sp.getparent().remove(sp)
+        for ph in slide3.placeholders:
+            if hasattr(ph, "insert_picture"):
+                pic = ph.insert_picture(img_buf)
+                # Force idx=0 (title) on the placeholder element so slide.shapes.title returns PlaceholderPicture
+                pic._element.nvPicPr.nvPr.ph.set("idx", "0")
+                break
+
+        # Verify slide3.shapes.title is indeed a PlaceholderPicture without .text
+        self.assertIsInstance(slide3.shapes.title, PlaceholderPicture)
+        self.assertFalse(hasattr(slide3.shapes.title, "text"))
+
+        temp_pptx = tempfile.NamedTemporaryFile(suffix=".pptx", delete=False)
+        temp_pdf = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+        try:
+            prs.save(temp_pptx.name)
+            temp_pptx.close()
+            temp_pdf.close()
+
+            pages = convert_pptx_via_python_pptx(temp_pptx.name, temp_pdf.name)
+            self.assertEqual(pages, 3)
+            self.assertTrue(os.path.exists(temp_pdf.name))
+            with open(temp_pdf.name, "rb") as f:
+                self.assertEqual(f.read(5), b"%PDF-")
+        finally:
+            if os.path.exists(temp_pptx.name):
+                os.remove(temp_pptx.name)
+            if os.path.exists(temp_pdf.name):
+                os.remove(temp_pdf.name)
+
     def test_pptx_inline_preview_module_endpoint(self):
         """GET /api/modules/<id>/download-material/<file_id>/?inline=true serves application/pdf inline."""
         self.client.force_authenticate(user=self.admin)

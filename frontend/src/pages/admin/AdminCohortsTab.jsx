@@ -64,6 +64,8 @@ export default function AdminCohortsTab() {
   const [learners, setLearners] = useState([]);
   const [learnersLoading, setLearnersLoading] = useState(false);
   const [learnersError, setLearnersError] = useState(null);
+  const [membershipsLoaded, setMembershipsLoaded] = useState(false);
+  const [trainerAssignmentsLoaded, setTrainerAssignmentsLoaded] = useState(false);
 
   // Create Trainer Modal
   const [showCreateTrainer, setShowCreateTrainer] = useState(false);
@@ -91,6 +93,16 @@ export default function AdminCohortsTab() {
   const [groupName, setGroupName] = useState("");
   const [groupCandType, setGroupCandType] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
+
+  // Edit Group Modal
+  const [showEditGroup, setShowEditGroup] = useState(false);
+  const [editingGroupId, setEditingGroupId] = useState(null);
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupCandType, setEditGroupCandType] = useState("");
+  const [editGroupLearnerIds, setEditGroupLearnerIds] = useState([]);
+  const [editGroupTrainerIds, setEditGroupTrainerIds] = useState([]);
+  const [editGroupLearnerSearch, setEditGroupLearnerSearch] = useState("");
+  const [editGroupError, setEditGroupError] = useState(null);
 
   // Selected Group Details Modal State
   const [selectedGroupForDetails, setSelectedGroupForDetails] = useState(null);
@@ -178,14 +190,18 @@ export default function AdminCohortsTab() {
       if (memsRes.status === "fulfilled") {
         const val = memsRes.value;
         setMemberships(Array.isArray(val) ? val : val?.results || []);
+        setMembershipsLoaded(true);
       } else {
+        setMembershipsLoaded(false);
         errors.push("Failed to load group memberships.");
       }
 
       if (trnAssignRes.status === "fulfilled") {
         const val = trnAssignRes.value;
         setTrainerAssignments(Array.isArray(val) ? val : val?.results || []);
+        setTrainerAssignmentsLoaded(true);
       } else {
+        setTrainerAssignmentsLoaded(false);
         errors.push("Failed to load trainer assignments.");
       }
 
@@ -215,6 +231,8 @@ export default function AdminCohortsTab() {
 
       setError(errors.length > 0 ? errors.join(" ") : null);
     } catch (err) {
+      setMembershipsLoaded(false);
+      setTrainerAssignmentsLoaded(false);
       setError(err.message || "Failed to load cohort and group data.");
     } finally {
       setLoading(false);
@@ -256,14 +274,18 @@ export default function AdminCohortsTab() {
           if (memsRes.status === "fulfilled") {
             const val = memsRes.value;
             setMemberships(Array.isArray(val) ? val : val?.results || []);
+            setMembershipsLoaded(true);
           } else {
+            setMembershipsLoaded(false);
             errors.push("Failed to load group memberships.");
           }
 
           if (trnAssignRes.status === "fulfilled") {
             const val = trnAssignRes.value;
             setTrainerAssignments(Array.isArray(val) ? val : val?.results || []);
+            setTrainerAssignmentsLoaded(true);
           } else {
+            setTrainerAssignmentsLoaded(false);
             errors.push("Failed to load trainer assignments.");
           }
 
@@ -296,6 +318,8 @@ export default function AdminCohortsTab() {
         }
       } catch (err) {
         if (isMounted) {
+          setMembershipsLoaded(false);
+          setTrainerAssignmentsLoaded(false);
           setError(err.message || "Failed to load cohort and group data.");
           setLoading(false);
         }
@@ -315,8 +339,8 @@ export default function AdminCohortsTab() {
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
-    if (!groupName.trim() || !groupCandType) {
-      setError("Group Name and Candidate Type are required.");
+    if (!groupName.trim()) {
+      setError("Group Name is required.");
       return;
     }
     setSubmitting(true);
@@ -325,7 +349,7 @@ export default function AdminCohortsTab() {
     try {
       const payload = {
         name: groupName.trim(),
-        candidate_type: parseInt(groupCandType, 10),
+        candidate_type: groupCandType ? parseInt(groupCandType, 10) : null,
         description: groupDesc.trim(),
         is_active: true,
       };
@@ -337,7 +361,75 @@ export default function AdminCohortsTab() {
       setShowCreateGroup(false);
       await loadCohortsData();
     } catch (err) {
-      setError(err.message || "Failed to create learner group.");
+      setError(formatAssignmentError(err, "Failed to create learner group."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenEditGroup = (group) => {
+    if (!membershipsLoaded || !trainerAssignmentsLoaded) {
+      const missing = [];
+      if (!membershipsLoaded) missing.push("group memberships");
+      if (!trainerAssignmentsLoaded) missing.push("trainer assignments");
+      setError(
+        `Cannot edit "${group.name}" because ${missing.join(" and ")} failed to load. Please retry loading cohort data before editing to prevent accidental assignment changes.`
+      );
+      return;
+    }
+    setEditingGroupId(group.id);
+    setEditGroupName(group.name || "");
+    setEditGroupCandType(group.candidate_type ? String(group.candidate_type) : "");
+    const currentLearnerIds = Array.from(
+      new Set(
+        memberships
+          .filter((m) => m.group === group.id && m.is_active !== false)
+          .map((m) => m.learner)
+      )
+    );
+    const currentTrainerIds = Array.from(
+      new Set(
+        trainerAssignments
+          .filter((ta) => ta.group === group.id && ta.is_active !== false)
+          .map((ta) => ta.trainer)
+      )
+    );
+    setEditGroupLearnerIds(currentLearnerIds);
+    setEditGroupTrainerIds(currentTrainerIds);
+    setEditGroupLearnerSearch("");
+    setEditGroupError(null);
+    setShowEditGroup(true);
+    if (learners.length === 0 && !learnersLoading && !learnersError) {
+      fetchLearners();
+    }
+  };
+
+  const handleUpdateGroup = async (e) => {
+    e.preventDefault();
+    setEditGroupError(null);
+    if (!editGroupName.trim()) {
+      setEditGroupError("Group Name is required.");
+      return;
+    }
+    setSubmitting(true);
+    setSuccessMessage("");
+    try {
+      const payload = {
+        name: editGroupName.trim(),
+        candidate_type: editGroupCandType ? parseInt(editGroupCandType, 10) : null,
+        learner_ids: editGroupLearnerIds,
+        trainer_ids: editGroupTrainerIds,
+      };
+      await apiClient(`/learner-groups/${editingGroupId}/`, {
+        method: "PATCH",
+        body: payload,
+      });
+      setSuccessMessage(`Learner Group "${editGroupName.trim()}" updated successfully!`);
+      setShowEditGroup(false);
+      setEditingGroupId(null);
+      await loadCohortsData();
+    } catch (err) {
+      setEditGroupError(formatAssignmentError(err, "Failed to update learner group."));
     } finally {
       setSubmitting(false);
     }
@@ -816,8 +908,22 @@ export default function AdminCohortsTab() {
       )}
 
       {error && (
-        <div className="alert alert-error" role="status" style={{ marginBottom: "16px" }}>
+        <div
+          className="alert alert-error"
+          role="status"
+          style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}
+        >
           <span>{error}</span>
+          {(!membershipsLoaded || !trainerAssignmentsLoaded) && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleRefresh}
+              style={{ fontSize: "12px", padding: "4px 10px", flexShrink: 0 }}
+            >
+              Retry Loading Data
+            </button>
+          )}
         </div>
       )}
 
@@ -930,14 +1036,24 @@ export default function AdminCohortsTab() {
                             </span>
                           </td>
                           <td>
-                            <button
-                              type="button"
-                              className="btn btn-secondary"
-                              onClick={() => handleDeleteItem("learner-groups", g.id, `Group ${g.name}`)}
-                              style={{ padding: "4px 8px", fontSize: "11px", color: "var(--status-error)" }}
-                            >
-                              Delete
-                            </button>
+                            <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => handleOpenEditGroup(g)}
+                                style={{ padding: "4px 8px", fontSize: "11px", color: "var(--accent-primary, #6366f1)" }}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => handleDeleteItem("learner-groups", g.id, `Group ${g.name}`)}
+                                style={{ padding: "4px 8px", fontSize: "11px", color: "var(--status-error)" }}
+                              >
+                                Delete
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1460,28 +1576,14 @@ export default function AdminCohortsTab() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="grpCandType">Candidate Type *</label>
-                {candidateTypes.length === 0 && (
-                  <div style={{
-                    padding: "10px 12px",
-                    background: "var(--bg-secondary, #f8fafc)",
-                    border: "1px solid var(--border-color, #e2e8f0)",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    color: "var(--text-secondary, #64748b)",
-                    marginBottom: "8px"
-                  }}>
-                    No Candidate Types exist yet. Please create at least one Candidate Type in the Candidate Types tab before creating a Learner Group.
-                  </div>
-                )}
+                <label className="form-label" htmlFor="grpCandType">Candidate Type</label>
                 <select
                   id="grpCandType"
                   className="form-input"
                   value={groupCandType}
                   onChange={(e) => setGroupCandType(e.target.value)}
-                  required
                 >
-                  <option value="">— Select Candidate Type —</option>
+                  <option value="">— Select Candidate Type (Optional) —</option>
                   {candidateTypes.map((ct) => (
                     <option key={ct.id} value={ct.id}>{ct.name} ({ct.code})</option>
                   ))}
@@ -1512,9 +1614,298 @@ export default function AdminCohortsTab() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={submitting || !groupName.trim() || !groupCandType}
+                  disabled={submitting || !groupName.trim()}
                 >
                   {submitting ? "Creating..." : "Save Group"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Learner Group Modal */}
+      {showEditGroup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(0,0,0,0.7)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1100,
+            padding: "20px",
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: "95%",
+              maxWidth: "760px",
+              maxHeight: "90vh",
+              display: "flex",
+              flexDirection: "column",
+              padding: 0,
+              overflow: "hidden",
+              position: "relative",
+              zIndex: 1101,
+              border: "1px solid var(--border-color)",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.28)",
+            }}
+          >
+            <div
+              style={{
+                padding: "18px 24px",
+                borderBottom: "1px solid var(--border-color)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                backgroundColor: "var(--bg-surface)",
+                flexShrink: 0,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "var(--text-main)" }}>
+                Edit Learner Group
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditGroupError(null);
+                  setShowEditGroup(false);
+                }}
+                disabled={submitting}
+                aria-label="Close modal"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  fontSize: "20px",
+                  cursor: submitting ? "not-allowed" : "pointer",
+                  color: "var(--text-secondary)",
+                  padding: "4px 8px",
+                  lineHeight: 1,
+                }}
+              >
+                &times;
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleUpdateGroup}
+              style={{ display: "flex", flexDirection: "column", overflow: "hidden", flex: 1, margin: 0 }}
+            >
+              <div style={{ padding: "20px 24px", overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: "16px" }}>
+                {editGroupError && (
+                  <div className="alert alert-error" role="alert" style={{ padding: "10px 14px", borderRadius: "6px", fontSize: "13px" }}>
+                    {editGroupError}
+                  </div>
+                )}
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="editGrpName">Group Name *</label>
+                  <input
+                    id="editGrpName"
+                    type="text"
+                    className="form-input"
+                    value={editGroupName}
+                    onChange={(e) => setEditGroupName(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="editGrpCandType">Candidate Type</label>
+                  <select
+                    id="editGrpCandType"
+                    className="form-input"
+                    value={editGroupCandType}
+                    onChange={(e) => setEditGroupCandType(e.target.value)}
+                  >
+                    <option value="">— Select Candidate Type (Optional) —</option>
+                    {candidateTypes.map((ct) => (
+                      <option key={ct.id} value={ct.id}>{ct.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Learners Assigned */}
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                    <label className="form-label" style={{ margin: 0 }}>Learners Assigned</label>
+                    <span className="badge badge-info">{editGroupLearnerIds.length} Selected</span>
+                  </div>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Search learners by name, username, or email..."
+                    value={editGroupLearnerSearch}
+                    onChange={(e) => setEditGroupLearnerSearch(e.target.value)}
+                    style={{ marginBottom: "8px", fontSize: "12px" }}
+                  />
+                  <div
+                    style={{
+                      maxHeight: "160px",
+                      overflowY: "auto",
+                      border: "1px solid var(--border-color)",
+                      borderRadius: "6px",
+                      padding: "8px",
+                      backgroundColor: "var(--bg-surface)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                    }}
+                  >
+                    {learners
+                      .filter((l) => l.is_active !== false)
+                      .filter((l) => {
+                        if (!editGroupLearnerSearch.trim()) return true;
+                        const q = editGroupLearnerSearch.trim().toLowerCase();
+                        const fullName = [l.first_name, l.last_name].filter(Boolean).join(" ").toLowerCase();
+                        return (
+                          (l.username || "").toLowerCase().includes(q) ||
+                          (l.email || "").toLowerCase().includes(q) ||
+                          fullName.includes(q)
+                        );
+                      })
+                      .map((l) => {
+                        const checked = editGroupLearnerIds.includes(l.id);
+                        const fullName = [l.first_name, l.last_name].filter(Boolean).join(" ");
+                        return (
+                          <label
+                            key={l.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              fontSize: "13px",
+                              cursor: "pointer",
+                              padding: "4px 6px",
+                              borderRadius: "4px",
+                              backgroundColor: checked ? "rgba(99, 102, 241, 0.08)" : "transparent",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setEditGroupLearnerIds((prev) =>
+                                  prev.includes(l.id) ? prev.filter((id) => id !== l.id) : [...prev, l.id]
+                                );
+                              }}
+                            />
+                            <span>
+                              <strong>{fullName || `@${l.username}`}</strong>
+                              {fullName ? ` (@${l.username})` : ""}
+                              {l.email ? ` • ${l.email}` : ""}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    {learners.filter((l) => l.is_active !== false).length === 0 && (
+                      <span style={{ fontSize: "12px", color: "var(--text-secondary)", padding: "4px" }}>
+                        No active learners available.
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Trainers Assigned */}
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                    <label className="form-label" style={{ margin: 0 }}>Trainers Assigned</label>
+                    <span className="badge badge-info">{editGroupTrainerIds.length} Selected</span>
+                  </div>
+                  <div
+                    style={{
+                      maxHeight: "140px",
+                      overflowY: "auto",
+                      border: "1px solid var(--border-color)",
+                      borderRadius: "6px",
+                      padding: "8px",
+                      backgroundColor: "var(--bg-surface)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                    }}
+                  >
+                    {trainers
+                      .filter((t) => t.is_active !== false)
+                      .map((t) => {
+                        const checked = editGroupTrainerIds.includes(t.id);
+                        const fullName = [t.first_name, t.last_name].filter(Boolean).join(" ");
+                        return (
+                          <label
+                            key={t.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              fontSize: "13px",
+                              cursor: "pointer",
+                              padding: "4px 6px",
+                              borderRadius: "4px",
+                              backgroundColor: checked ? "rgba(99, 102, 241, 0.08)" : "transparent",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setEditGroupTrainerIds((prev) =>
+                                  prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                                );
+                              }}
+                            />
+                            <span>
+                              <strong>{fullName || `@${t.username}`}</strong>
+                              {fullName ? ` (@${t.username})` : ""}
+                              {t.email ? ` • ${t.email}` : ""}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    {trainers.filter((t) => t.is_active !== false).length === 0 && (
+                      <span style={{ fontSize: "12px", color: "var(--text-secondary)", padding: "4px" }}>
+                        No active trainers available.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "10px",
+                  padding: "16px 24px",
+                  borderTop: "1px solid var(--border-color)",
+                  backgroundColor: "var(--bg-surface)",
+                  flexShrink: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setEditGroupError(null);
+                    setShowEditGroup(false);
+                  }}
+                  disabled={submitting}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitting || !editGroupName.trim()}
+                >
+                  {submitting ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </form>

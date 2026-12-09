@@ -247,6 +247,8 @@ class LearnerGroup(models.Model):
         CandidateType,
         on_delete=models.PROTECT,
         related_name="learner_groups",
+        null=True,
+        blank=True,
     )
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
@@ -269,7 +271,9 @@ class LearnerGroup(models.Model):
         ordering = ["name"]
 
     def __str__(self):
-        return f"{self.name} [{self.candidate_type.code}]"
+        if self.candidate_type_id and self.candidate_type:
+            return f"{self.name} [{self.candidate_type.code}]"
+        return self.name
 
 
 class GroupMembership(models.Model):
